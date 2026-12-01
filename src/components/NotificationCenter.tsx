@@ -11,6 +11,7 @@ import {
 import type { Product } from '../domain/types';
 import type { SaturdayOfferStatus } from '../domain/saturdayOffers';
 import { formatInr } from '../domain/commerce';
+import { apiFetch } from '../lib/supabaseApi';
 
 export interface NotificationAlertItem {
   id: string;
@@ -156,7 +157,7 @@ export function NotificationCenter({
     setSubError(null);
     setSubmitting(true);
     try {
-      const res = await fetch('/api/notifications/subscribe', {
+      const res = await apiFetch('/api/notifications/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

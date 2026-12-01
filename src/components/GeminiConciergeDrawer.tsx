@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquare, Send, X, Zap } from 'lucide-react';
 import type { ChatMessage } from '../domain/types';
+import { apiFetch } from '../lib/supabaseApi';
 
 interface GeminiConciergeDrawerProps {
   cartSummary: string;
@@ -81,7 +82,7 @@ export function GeminiConciergeDrawer({
         .filter((m) => m.id !== 'welcome')
         .map((m) => ({ role: m.role, text: m.text }));
 
-      const res = await fetch('/api/chat', {
+      const res = await apiFetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -133,6 +134,8 @@ export function GeminiConciergeDrawer({
       {open && (
         <aside
           className="fixed bottom-4 right-4 z-50 w-[380px] max-w-[calc(100vw-2rem)] h-[540px] max-h-[calc(100vh-5rem)] bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#362C4F] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+          role="dialog"
+          aria-modal="false"
           aria-label="Handicraft Customer Helpline"
         >
           {/* Header */}

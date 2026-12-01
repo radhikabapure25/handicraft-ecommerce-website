@@ -9,11 +9,12 @@ import {
   User,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { formatInr, isValidIndianPincode } from '../domain/commerce';
+import { formatInr, isCancellableOrderStatus, isValidIndianPincode } from '../domain/commerce';
 import { GoogleLogoMark } from './HandDrawnArt';
 import type {
   FulfillmentType,
   GiftBoxSizeSlot,
+  OrderRecord,
   OrderStatus,
   ProductCategory,
   Role,
@@ -29,6 +30,7 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
     user,
     isAuthenticated,
     authMethod,
+    aal2,
     otpVerified,
     profile,
     authReady,
@@ -42,7 +44,8 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
     sellerProducts,
     allUsers,
     storePolicy,
-    updateOrderStatusInFirestore,
+    updateOrderStatus,
+    cancelOrder,
     updateCorporateQuoteStatus,
     createSellerProduct,
     updateStorePolicy,
@@ -69,10 +72,18 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
 
   // Admin policy form state
   const [policySavedMsg, setPolicySavedMsg] = useState<string | null>(null);
+  const [orderActionMessage, setOrderActionMessage] = useState<{
+    text: string;
+    isError: boolean;
+  } | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
 
   const roles: Role[] = profile?.roles ?? ['CUSTOMER'];
   const isAdmin = roles.includes('ADMIN');
   const isApprovedSeller = roles.includes('SELLER') && Boolean(profile?.sellerApproved);
+  const mayCancelOrder = (order: OrderRecord) =>
+    isCancellableOrderStatus(order.status) &&
+    (isAdmin ? aal2 : roles.includes('CUSTOMER') && user?.uid === order.customerId);
 
   const handleCreateSku = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,6 +122,27 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
     });
     setPolicySavedMsg('Store payment policy updated.');
     window.setTimeout(() => setPolicySavedMsg(null), 2500);
+  };
+
+  const handleCancelOrder = async (order: OrderRecord) => {
+    setOrderActionMessage(null);
+    setCancellingOrderId(order.id);
+    try {
+      await cancelOrder(order.id, order.status);
+      setOrderActionMessage({
+        text: order.upfrontPaidInr > 0
+          ? `Order ${order.orderNumber} was cancelled. If you paid online, contact support to arrange a refund.`
+          : `Order ${order.orderNumber} was cancelled.`,
+        isError: false,
+      });
+    } catch (error) {
+      setOrderActionMessage({
+        text: error instanceof Error ? error.message : 'Cancellation failed. Refresh and try again.',
+        isError: true,
+      });
+    } finally {
+      setCancellingOrderId(null);
+    }
   };
 
   return (
@@ -189,6 +221,15 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
           })}
         </div>
 
+        {orderActionMessage && (
+          <p
+            role={orderActionMessage.isError ? 'alert' : 'status'}
+            className={`text-sm ${orderActionMessage.isError ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}
+          >
+            {orderActionMessage.text}
+          </p>
+        )}
+
         {/* TAB 1: CUSTOMER ORDERS */}
         {activeWorkspaceRole === 'CUSTOMER' && (
           <div className="space-y-4">
@@ -241,13 +282,14 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                       <span className="font-mono text-base font-semibold tabular-nums text-[#211B2E] dark:text-[#F5F1FC]">
                         {formatInr(order.totalInr)}
                       </span>
-                      {order.status === 'CONFIRMED' && (
+                      {mayCancelOrder(order) && (
                         <button
                           type="button"
-                          onClick={() => void updateOrderStatusInFirestore(order.id, 'CANCELLED')}
+                          disabled={cancellingOrderId === order.id}
+                          onClick={() => void handleCancelOrder(order)}
                           className="px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                         >
-                          Cancel Order
+                          {cancellingOrderId === order.id ? 'Cancelling…' : 'Cancel Order'}
                         </button>
                       )}
                     </div>
@@ -525,7 +567,7 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                                   key={st}
                                   type="button"
                                   disabled={order.status === st}
-                                  onClick={() => void updateOrderStatusInFirestore(order.id, st)}
+                                  onClick={() => void updateOrderStatus(order.id, st)}
                                   className="px-2.5 py-1 text-[11px] font-medium border border-[#E5DEF0] dark:border-[#3A3054] rounded-md bg-white dark:bg-[#1A1527] text-[#211B2E] dark:text-[#F6F2FD] hover:bg-[#5E43A6] hover:text-white disabled:opacity-40 cursor-pointer"
                                 >
                                   {st}
@@ -587,6 +629,53 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                     </button>
                   </div>
                 </div>
+
+                <section className="bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#2E2642] rounded-xl p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="font-display text-xl font-semibold text-[#211B2E] dark:text-[#F6F2FD]">
+                      Order Management ({orders.length})
+                    </h2>
+                    {!aal2 && (
+                      <span className="text-xs text-[#5A5268] dark:text-[#BFB5D4]">
+                        Complete MFA to cancel orders
+                      </span>
+                    )}
+                  </div>
+                  {orders.length === 0 ? (
+                    <p className="text-sm text-[#5A5268] dark:text-[#C7BDD9]">No orders to manage.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {orders.map((order) => (
+                        <div
+                          key={order.id}
+                          className="border border-[#E5DEF0] dark:border-[#32294A] bg-[#FBF9FD] dark:bg-[#221C32] rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="text-xs space-y-1">
+                            <p className="font-mono font-semibold text-[#211B2E] dark:text-[#F6F2FD]">
+                              {order.orderNumber} · {order.status}
+                            </p>
+                            <p className="text-[#5A5268] dark:text-[#BFB5D4]">
+                              {order.customerName} · {order.itemSummary}
+                            </p>
+                            <p className="text-[#5A5268] dark:text-[#BFB5D4]">
+                              {formatInr(order.totalInr)} · {order.createdAtLabel}
+                            </p>
+                          </div>
+                          {aal2 && isCancellableOrderStatus(order.status) && (
+                            <button
+                              type="button"
+                              disabled={cancellingOrderId === order.id}
+                              onClick={() => void handleCancelOrder(order)}
+                              className="px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer"
+                            >
+                              {cancellingOrderId === order.id ? 'Cancelling…' : 'Cancel Order'}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Global Payment Policy */}

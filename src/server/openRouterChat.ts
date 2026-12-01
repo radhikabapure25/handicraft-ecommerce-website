@@ -29,6 +29,7 @@ interface OpenRouterReply {
 
 interface OpenRouterChatOptions {
   apiKey?: string;
+  httpReferer?: string;
   messages: OpenRouterMessage[];
   fastMode?: boolean;
   fetchImpl?: typeof fetch;
@@ -54,6 +55,7 @@ function extractReply(payload: unknown): string | null {
 
 export async function generateOpenRouterReply({
   apiKey,
+  httpReferer,
   messages,
   fastMode = false,
   fetchImpl = fetch,
@@ -83,7 +85,7 @@ export async function generateOpenRouterReply({
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
-          'HTTP-Referer': process.env.APP_URL || 'http://localhost:3000',
+          'HTTP-Referer': httpReferer || 'http://localhost:3000',
           'X-Title': 'Handicraft Customer Helpline',
         },
         body: JSON.stringify({

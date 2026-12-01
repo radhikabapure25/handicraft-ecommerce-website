@@ -8,6 +8,7 @@ import type {
   PinCodeServiceability,
   Product,
 } from '../domain/types';
+import { apiFetch } from '../lib/supabaseApi';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -34,7 +35,7 @@ export function ProductDetailModal({
     product?.customizationSchema.ribbonColors?.[0] ?? ''
   );
   const [photoName, setPhotoName] = useState<string | undefined>(undefined);
-  const [photoPreview, setPhotoPreview] = useState<string | undefined>(undefined);
+  const [photoStoragePath, setPhotoStoragePath] = useState<string | undefined>(undefined);
   const [photoVerified, setPhotoVerified] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -43,6 +44,11 @@ export function ProductDetailModal({
     setVariantId(product?.variants[0]?.id ?? '');
     setActiveImageIndex(0);
     setRibbonColor(product?.customizationSchema.ribbonColors?.[0] ?? '');
+    setPhotoName(undefined);
+    setPhotoStoragePath(undefined);
+    setPhotoVerified(false);
+    setPhotoError(null);
+    setUploadingPhoto(false);
   }, [product?.id]);
 
   useEffect(() => {
@@ -69,29 +75,33 @@ export function ProductDetailModal({
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoError(null);
+    setPhotoName(undefined);
+    setPhotoStoragePath(undefined);
     setPhotoVerified(false);
 
     if (file.size > 4 * 1024 * 1024) {
       setPhotoError('Please choose a smaller photo (under 4 MB).');
+      setPhotoName(undefined);
+      setPhotoStoragePath(undefined);
       return;
     }
 
     setUploadingPhoto(true);
     try {
-      const headerBuffer = await file.slice(0, 32).arrayBuffer();
-      const bytes = new Uint8Array(headerBuffer);
+      const fileBuffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(fileBuffer);
       let binary = '';
-      bytes.forEach((b) => {
-        binary += String.fromCharCode(b);
-      });
-      const base64Header = btoa(binary);
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+      }
+      const base64File = btoa(binary);
 
-      const res = await fetch('/api/uploads/validate-photo', {
+      const res = await apiFetch('/api/uploads/validate-photo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           fileName: file.name,
-          base64Header,
+          base64File,
           sizeBytes: file.size,
         }),
       });
@@ -99,21 +109,17 @@ export function ProductDetailModal({
       if (!res.ok) {
         setPhotoError(data.error || 'Please pick a real JPG, PNG, or WebP photo.');
         setPhotoName(undefined);
-        setPhotoPreview(undefined);
+        setPhotoStoragePath(undefined);
         return;
       }
 
-      setPhotoName(file.name);
+      setPhotoName(String(data.fileName || file.name));
+      setPhotoStoragePath(String(data.storagePath));
       setPhotoVerified(true);
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setPhotoPreview(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
     } catch {
       setPhotoError('Could not check your photo. Please try again.');
+      setPhotoName(undefined);
+      setPhotoStoragePath(undefined);
     } finally {
       setUploadingPhoto(false);
     }
@@ -121,12 +127,14 @@ export function ProductDetailModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadingPhoto) return;
     const payload: CustomizationPayload = {
       ...(engravingText.trim() ? { engravingText: engravingText.trim() } : {}),
       ...(giftNote.trim() ? { giftNote: giftNote.trim() } : {}),
       ...(ribbonColor ? { ribbonColor } : {}),
-      ...(photoName ? { uploadedPhotoName: photoName, photoMagicVerified: photoVerified } : {}),
-      ...(photoPreview ? { uploadedPhotoDataUrl: photoPreview } : {}),
+      ...(photoName && photoStoragePath
+        ? { uploadedPhotoName: photoName, uploadedPhotoStoragePath: photoStoragePath }
+        : {}),
     };
 
     const compositeKey = computeCompositeCartKey(
@@ -440,7 +448,8 @@ export function ProductDetailModal({
               </button>
               <button
                 type="submit"
-                className="px-6 py-2.5 text-sm font-medium bg-[#5E43A6] text-white rounded-lg hover:bg-[#4B338C] transition-colors cursor-pointer"
+                disabled={uploadingPhoto}
+                className="px-6 py-2.5 text-sm font-medium bg-[#5E43A6] text-white rounded-lg hover:bg-[#4B338C] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Add to Bag · {formatInr(selectedVariant.priceInr)}
               </button>

@@ -118,7 +118,7 @@ create table public.notification_subscribers (
   created_at timestamptz not null default now()
 );
 
--- Enable Row-Level Security (RLS) matching firestore.rules invariants
+-- Enable Row-Level Security and scope access to authenticated roles
 alter table public.profiles enable row level security;
 alter table public.products enable row level security;`;
 
@@ -150,7 +150,7 @@ export function DocumentationPage({
             </h1>
             <p className="text-sm text-[#5A5268] dark:text-[#C7BDD9]">
               Everything evaluators, developers, and store owners need: architecture decisions,
-              Admin/Seller/Customer permissions, Supabase vs Firestore guidance, Razorpay security,
+              Admin/Seller/Customer permissions, Postgres RLS guidance, Razorpay security,
               automated Saturday offers, and a pre-zip hygiene checklist.
             </p>
           </div>
@@ -207,9 +207,9 @@ export function DocumentationPage({
                 <p className="text-sm text-[#5A5268] dark:text-[#C7BDD9] leading-relaxed">
                   Handicraft is a full-stack Indian handmade gifting marketplace built with{' '}
                   <strong>React 19 + TypeScript + Vite</strong> on the frontend, an{' '}
-                  <strong>Express + Zod</strong> API server (<code className="font-mono">server.ts</code>),{' '}
+                  <strong>Supabase Edge Functions</strong> API,{' '}
                   <strong>Three.js</strong> for the real-time 3D Gift Box Studio,{' '}
-                  <strong>Firebase Auth &amp; Firestore</strong> for live multi-role persistence,{' '}
+                  <strong>Supabase Auth + PostgreSQL RLS</strong> for multi-role persistence,{' '}
                   <strong>Razorpay Orders API</strong> for Indian payments, and{' '}
                   <strong>Google Maps Platform + Gemini</strong> for local artisan discovery and
                   gift curation.
@@ -218,8 +218,8 @@ export function DocumentationPage({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                   {[
                     {
-                      title: '25 Curated Products (5 per Category)',
-                      body: 'Flowers & Bouquets (5), Crochet & Charms (5), Mugs & Candles (5), Gift Boxes (5), and Photo Frames (5) with regional vendor metadata and studio gallery photos.',
+                      title: '20 Curated Products Across 5 Categories',
+                      body: 'Flowers & Bouquets, Crochet & Charms, Mugs & Candles, Gift Boxes, and Photo Frames with regional vendor metadata and studio gallery photos.',
                     },
                     {
                       title: 'Interactive 3D Gift Box Studio',
@@ -269,7 +269,7 @@ export function DocumentationPage({
                     <p className="text-xs text-[#5A5268] dark:text-[#C7BDD9] mt-1">
                       Enforced at three independent layers: UI route guards, pure domain{' '}
                       <code className="font-mono">can(actor, action, resource)</code>, and deployed{' '}
-                      <code className="font-mono">firestore.rules</code> (default-deny).
+                      <code className="font-mono">supabase/migrations/</code> RLS policies.
                     </p>
                   </div>
                   <button
@@ -310,23 +310,22 @@ export function DocumentationPage({
 
                 <div className="bg-[#EDF4FC] dark:bg-[#182438] border border-[#D4E4F7] dark:border-[#2C4063] rounded-xl p-4 text-xs space-y-1.5">
                   <p className="font-semibold text-[#211B2E] dark:text-[#E5EEFA]">
-                    Privilege Escalation Defenses Verified by Automated Tests
+                    Role Assignment Boundaries
                   </p>
                   <ul className="list-disc pl-5 space-y-1 text-[#5A5268] dark:text-[#BAC8DE]">
                     <li>
                       Customers cannot assign themselves <code className="font-mono">SELLER</code> or{' '}
                       <code className="font-mono">ADMIN</code> on signup or profile update (blocked
-                      by <code className="font-mono">affectedKeys().hasOnly(...)</code> in{' '}
-                      <code className="font-mono">firestore.rules</code>).
+                      by database grants and Row-Level Security policies).
                     </li>
                     <li>
                       Unapproved or unverified Sellers cannot publish products or edit other
                       sellers&apos; SKUs.
                     </li>
                     <li>
-                      Bootstrap Admin email (<code className="font-mono">roshanrdrheal@gmail.com</code>)
-                      automatically receives Customer + Seller + Admin roles upon verified Google
-                      sign-in.
+                      Sign-in does not grant <code className="font-mono">SELLER</code> or{' '}
+                      <code className="font-mono">ADMIN</code>; additional roles are provisioned
+                      server-side, and seller writes require approval.
                     </li>
                   </ul>
                 </div>
@@ -337,14 +336,13 @@ export function DocumentationPage({
             {activeSection === 'database' && (
               <section className="bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#2E2642] rounded-2xl p-6 sm:p-8 space-y-6">
                 <h2 className="font-display text-2xl font-semibold text-[#211B2E] dark:text-[#F6F2FD]">
-                  3. Database Recommendations: Supabase vs Firebase Firestore vs Cloud SQL
+                  3. Supabase PostgreSQL, Auth &amp; Edge Functions
                 </h2>
                 <p className="text-sm text-[#5A5268] dark:text-[#C7BDD9] leading-relaxed">
-                  Right now, this app runs live on <strong>Firebase Firestore</strong> (provisioned
-                  with hardened security rules) so authentication, orders, seller SKUs, and bulk
-                  quotes work out of the box. For scaling Handicraft into a high-volume Indian
-                  production store, <strong>Supabase (PostgreSQL + Drizzle ORM + RLS)</strong> is
-                  our top architectural recommendation.
+                  This app uses <strong>Supabase Auth, PostgreSQL, RLS, Storage, and Edge Functions</strong>
+                  for authentication and backend operations. Product pricing and order/payment
+                  state are verified and persisted server-side; the frontend uses only the
+                  publishable key.
                 </p>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
@@ -356,7 +354,7 @@ export function DocumentationPage({
                       Supabase (PostgreSQL)
                     </h3>
                     <ul className="space-y-1.5 text-[#5A5268] dark:text-[#C7BDD9]">
-                      <li>• True ACID transactions for stock locks &amp; razorpay webhooks</li>
+                      <li>• ACID transactions for checkout order, item, and payment-intent writes</li>
                       <li>• Relational joins for multi-seller split shipments &amp; GST bills</li>
                       <li>• Built-in Row-Level Security (RLS) + <code className="font-mono">pg_cron</code> for Saturday offers</li>
                       <li>• Generous free tier + standard SQL portability</li>
@@ -365,16 +363,16 @@ export function DocumentationPage({
 
                   <div className="border border-[#E5DEF0] dark:border-[#32294A] bg-[#FBF9FD] dark:bg-[#221C32] rounded-xl p-4 space-y-2">
                     <p className="font-semibold text-emerald-700 dark:text-emerald-400">
-                      Currently Active &amp; Live
+                      Current Backend
                     </p>
                     <h3 className="font-display text-lg font-semibold text-[#211B2E] dark:text-[#F6F2FD]">
-                      Firebase Firestore
+                      Supabase Edge Functions
                     </h3>
                     <ul className="space-y-1.5 text-[#5A5268] dark:text-[#C7BDD9]">
-                      <li>• Zero-config live real-time listeners (<code className="font-mono">onSnapshot</code>)</li>
-                      <li>• Tight Google Auth integration + declarative <code className="font-mono">firestore.rules</code></li>
-                      <li>• Best for rapid MVP launches, demos, and flexible JSON payloads</li>
-                      <li>• Trade-off: No multi-table SQL joins or native GROUP BY analytics</li>
+                      <li>• Deno TypeScript endpoints for payments, checkout, AI, and seller/admin actions</li>
+                      <li>• Service credentials remain in Supabase Function secrets</li>
+                      <li>• Postgres stores persistent catalog, order, and payment-intent state</li>
+                      <li>• RLS protects direct client reads; privileged function writes verify the actor</li>
                     </ul>
                   </div>
 
@@ -418,11 +416,11 @@ export function DocumentationPage({
                     </p>
                     <p className="text-[#5A5268] dark:text-[#C7BDD9] leading-relaxed">
                       When <code className="font-mono">RAZORPAY_KEY_ID</code> and{' '}
-                      <code className="font-mono">RAZORPAY_KEY_SECRET</code> are present in server
-                      environment variables, <code className="font-mono">/api/payments/create-order</code>{' '}
+                      <code className="font-mono">RAZORPAY_KEY_SECRET</code> are configured as Supabase
+                      function secrets, <code className="font-mono">/api/payments/create-order</code>{' '}
                       calls Razorpay&apos;s live Orders API and opens official Razorpay Checkout
                       (GPay, PhonePe, Paytm, Cards, NetBanking, Wallets). Without keys, it runs a
-                      safe server-tracked sandbox modal.
+                      server-tracked sandbox modal only in development.
                     </p>
                   </div>
                   <div className="bg-[#FBF9FD] dark:bg-[#221C32] border border-[#E5DEF0] dark:border-[#32294A] rounded-xl p-4 space-y-1.5">
@@ -518,9 +516,9 @@ export function DocumentationPage({
                         'If you previously shared Razorpay test keys in chat or screenshots, regenerate fresh Test/Live keys from your Razorpay Dashboard before production deployment.',
                     },
                     {
-                      title: '4. Review firebase-applet-config.json & firestore.rules',
+                      title: '4. Review Supabase migrations and function secrets',
                       detail:
-                        'firebase-applet-config.json holds public Firebase client identifiers (safe for browsers), while firestore.rules enforces server-side RBAC. Include both plus firebase-blueprint.json.',
+                        'Keep database changes in supabase/migrations/. Store Edge Function credentials in local supabase/functions/.env or Supabase project secrets, never in browser variables.',
                     },
                     {
                       title: '5. Run Build, Type-Check & Unit Tests One Final Time',

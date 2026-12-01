@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Moon, ShoppingBag, Sun, UserCircle2, X } from "lucide-react";
 import { INITIAL_CATALOG } from "./domain/catalog";
 import { computeCompositeCartKey } from "./domain/commerce";
@@ -6,24 +6,54 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { BoutiqueStorefront } from "./components/BoutiqueStorefront";
 import { ProductDetailModal } from "./components/ProductDetailModal";
-import { GiftBox3DStudio } from "./components/GiftBox3DStudio";
 import { CartDrawer } from "./components/CartDrawer";
-import { OfferLandingPage } from "./components/OfferLandingPage";
-import { CorporateGiftingPage } from "./components/CorporateGiftingPage";
-import { ArtisanMapView } from "./components/ArtisanMapView";
-import { MultiRoleWorkspace } from "./components/MultiRoleWorkspace";
 import { GeminiConciergeDrawer } from "./components/GeminiConciergeDrawer";
 import { AuthModal } from "./components/AuthModal";
-import { BlogPage } from "./components/BlogPage";
-import { DocumentationPage } from "./components/DocumentationPage";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { ScrollProgressThread } from "./components/HandDrawnArt";
 import { evaluateSaturdayOffer } from "./domain/saturdayOffers";
+import { apiFetch } from "./lib/supabaseApi";
 import type {
   CartLineItem,
   PinCodeServiceability,
   Product,
 } from "./domain/types";
+
+const GiftBox3DStudio = lazy(() =>
+  import("./components/GiftBox3DStudio").then((module) => ({
+    default: module.GiftBox3DStudio,
+  })),
+);
+const OfferLandingPage = lazy(() =>
+  import("./components/OfferLandingPage").then((module) => ({
+    default: module.OfferLandingPage,
+  })),
+);
+const CorporateGiftingPage = lazy(() =>
+  import("./components/CorporateGiftingPage").then((module) => ({
+    default: module.CorporateGiftingPage,
+  })),
+);
+const ArtisanMapView = lazy(() =>
+  import("./components/ArtisanMapView").then((module) => ({
+    default: module.ArtisanMapView,
+  })),
+);
+const MultiRoleWorkspace = lazy(() =>
+  import("./components/MultiRoleWorkspace").then((module) => ({
+    default: module.MultiRoleWorkspace,
+  })),
+);
+const BlogPage = lazy(() =>
+  import("./components/BlogPage").then((module) => ({
+    default: module.BlogPage,
+  })),
+);
+const DocumentationPage = lazy(() =>
+  import("./components/DocumentationPage").then((module) => ({
+    default: module.DocumentationPage,
+  })),
+);
 
 type ActiveRoute =
   | "boutique"
@@ -87,7 +117,16 @@ function HandicraftAppShell() {
       const saved = window.localStorage.getItem("handicraft_cart_v1");
       if (!saved) return [];
       const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? (parsed as CartLineItem[]) : [];
+      return Array.isArray(parsed)
+        ? (parsed as CartLineItem[]).map((item) => ({
+            ...item,
+            customizationPayload: {
+              ...item.customizationPayload,
+              uploadedPhotoDataUrl: undefined,
+              photoMagicVerified: undefined,
+            },
+          }))
+        : [];
     } catch {
       return [];
     }
@@ -100,6 +139,7 @@ function HandicraftAppShell() {
         customizationPayload: {
           ...item.customizationPayload,
           uploadedPhotoDataUrl: undefined,
+          photoMagicVerified: undefined,
         },
       }));
       window.localStorage.setItem(
@@ -131,7 +171,7 @@ function HandicraftAppShell() {
     if (match) setSelectedProduct(match);
   };
 
-  // Combine curated catalog + live Firestore seller-published SKUs
+  // Combine the curated catalog with seller products loaded from Supabase
   const allProducts = useMemo(() => {
     const existingIds = new Set(INITIAL_CATALOG.map((p) => p.id));
     const merged = [...INITIAL_CATALOG];
@@ -143,7 +183,7 @@ function HandicraftAppShell() {
 
   // Pre-fetch default Bengaluru pin code ETA on initial load
   useEffect(() => {
-    fetch("/api/logistics/serviceability?pincode=560001&weightGrams=500")
+    apiFetch("/api/logistics/serviceability?pincode=560001&weightGrams=500")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && data.serviceable) setPinInfo(data as PinCodeServiceability);
@@ -380,6 +420,7 @@ function HandicraftAppShell() {
             <button
               type="button"
               onClick={() => setCartOpen(true)}
+              aria-label={`Open shopping bag (${totalBagCount} items)`}
               className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-semibold bg-[#5E43A6] text-white rounded-lg hover:bg-[#4B338C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4" />
@@ -425,6 +466,16 @@ function HandicraftAppShell() {
 
       {/* Main Content */}
       <main className="flex-1">
+        <Suspense
+          fallback={
+            <div
+              className="grid min-h-[40vh] place-items-center px-6 text-sm text-[#5A5268] dark:text-[#BFB5D4]"
+              role="status"
+            >
+              Loading page…
+            </div>
+          }
+        >
         {route === "boutique" && (
           <BoutiqueStorefront
             products={allProducts}
@@ -487,6 +538,7 @@ function HandicraftAppShell() {
             onOpenDocs={() => setRoute("docs")}
           />
         )}
+        </Suspense>
       </main>
 
       {/* Quiet Editorial Footer (hidden on full-bleed 3D Studio route) */}

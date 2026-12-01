@@ -6,7 +6,13 @@ coverage/
 *.log
 .env*
 !.env.example
-# Do not commit generated Firebase web configuration.
-/firebase-applet-config.json
+supabase/functions/.env
 .playwright-cli/
+.playwright-mcp/
 .aistudio/
+test-results/
+playwright-report/
+
+# Local AI/editor configuration; may contain machine- or project-specific endpoints.
+.serena/
+.vscode/mcp.json

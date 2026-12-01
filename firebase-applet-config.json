@@ -1,4 +1,0 @@
-{
-  "deprecated": true,
-  "message": "Firebase credentials removed from this tracked file. Configure VITE_FIREBASE_* values in an ignored local .env file or deployment environment instead."
-}

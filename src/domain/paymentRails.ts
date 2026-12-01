@@ -1,4 +1,4 @@
-import type { PaymentRail } from './types';
+import type { PaymentRail } from './types.ts';
 
 export interface PaymentRailOption {
   id: PaymentRail;

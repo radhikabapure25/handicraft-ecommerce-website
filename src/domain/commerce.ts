@@ -4,11 +4,12 @@ import type {
   CustomizationPayload,
   FulfillmentEvaluation,
   GiftBoxSizeSlot,
+  OrderStatus,
   PaymentMethod,
   PinCodeServiceability,
   ShippingMode,
   StorePolicy,
-} from './types';
+} from './types.ts';
 
 export const GIFT_BOX_SLOT_POINTS: Record<GiftBoxSizeSlot, number> = {
   TINY: 1,
@@ -40,7 +41,7 @@ export function canonicalJson(value: unknown): string {
 
 /**
  * Pure TypeScript SHA-256 (FIPS 180-4) so composite cart line-item keys work
- * identically in Node tests, Express server routes, and the browser without async drift.
+ * identically in Node tests, Supabase Edge Functions, and the browser without async drift.
  */
 export function sha256Hex(input: string): string {
   const bytes = new TextEncoder().encode(input);
@@ -149,6 +150,7 @@ export function computeCompositeCartKey(
     giftNote: customizationPayload.giftNote?.trim() || undefined,
     ribbonColor: customizationPayload.ribbonColor?.trim() || undefined,
     uploadedPhotoName: customizationPayload.uploadedPhotoName?.trim() || undefined,
+    uploadedPhotoStoragePath: customizationPayload.uploadedPhotoStoragePath?.trim() || undefined,
   };
   const raw = `${productId}|${variantId}|${canonicalJson(hashablePayload)}|${giftBoxGroupId ?? 'STANDALONE'}`;
   return sha256Hex(raw);
@@ -248,7 +250,7 @@ export function addDaysAndFormat(daysFromNow: number, baseDate: Date = new Date(
 
 /**
  * Authoritative Mixed-Cart Fulfillment, Delivery ETA, and RTO/COD Protection Engine.
- * Mirrors server-side logic (Golden Rule 8) and is invoked by Express API routes.
+ * Mirrors server-side logic (Golden Rule 8) and is invoked by Supabase Edge Functions.
  */
 export function evaluateCartFulfillmentAndCod(
   items: CartLineItem[],
@@ -392,6 +394,7 @@ export function validateCheckoutPaymentMethod(
  */
 export type RbacAction =
   | 'order:read'
+  | 'order:cancel'
   | 'order:update_status'
   | 'product:manage'
   | 'admin:policy'
@@ -400,12 +403,17 @@ export type RbacAction =
 export function can(
   actor: ActorContext | null,
   action: RbacAction,
-  resource?: { customerId?: string; sellerId?: string; sellerIds?: string[] }
+  resource?: {
+    customerId?: string;
+    sellerId?: string;
+    sellerIds?: string[];
+    status?: OrderStatus;
+  }
 ): boolean {
   if (!actor || !actor.emailVerified) return false;
   const roles = new Set(actor.roles);
 
-  if (roles.has('ADMIN')) return true;
+  if (roles.has('ADMIN') && action !== 'order:cancel') return true;
 
   switch (action) {
     case 'order:read':
@@ -419,6 +427,11 @@ export function can(
         return true;
       }
       return false;
+
+    case 'order:cancel':
+      if (!resource || !isCancellableOrderStatus(resource.status)) return false;
+      if (roles.has('ADMIN')) return actor.aal2 === true;
+      return roles.has('CUSTOMER') && resource.customerId === actor.userId;
 
     case 'order:update_status':
       if (!resource) return false;
@@ -440,6 +453,10 @@ export function can(
     case 'admin:approve_seller':
       return false;
   }
+}
+
+export function isCancellableOrderStatus(status: OrderStatus | undefined): boolean {
+  return status === 'CONFIRMED' || status === 'PENDING_PAYMENT';
 }
 
 export function formatInr(amount: number): string {

@@ -160,7 +160,6 @@ export function GiftBox3DStudio({ products, onAddGiftBoxToCart }: GiftBox3DStudi
       controllerRef.current = null;
     };
     // Intentionally mounted once so UI updates never tear down WebGL context
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Push options reactively to Three.js controller

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { can } from './commerce';
+import { can, isCancellableOrderStatus } from './commerce';
 import { INITIAL_CATALOG } from './catalog';
 import { BLOG_POSTS } from './blogs';
 import type { ActorContext, ProductCategory } from './types';
@@ -51,6 +51,40 @@ test('RBAC Matrix — Customer permissions are strictly scoped to own orders onl
   assert.equal(can(CUSTOMER, 'admin:approve_seller'), false);
 });
 
+test('order cancellation requires ownership or an AAL2 administrator and an eligible status', () => {
+  const owner: ActorContext = {
+    userId: 'uid-order-owner',
+    roles: ['CUSTOMER'],
+    sellerApproved: false,
+    emailVerified: true,
+  };
+  const unrelatedCustomer: ActorContext = { ...owner, userId: 'uid-unrelated' };
+  const seller: ActorContext = {
+    ...owner,
+    userId: 'uid-seller',
+    roles: ['CUSTOMER', 'SELLER'],
+    sellerApproved: true,
+  };
+  const adminWithoutAal2: ActorContext = { ...ADMIN, aal2: false };
+  const adminWithAal2: ActorContext = { ...ADMIN, aal2: true };
+  const order = { customerId: owner.userId, status: 'CONFIRMED' as const };
+
+  assert.equal(can(owner, 'order:cancel', order), true);
+  assert.equal(can({ ...owner }, 'order:cancel', { ...order, status: 'PENDING_PAYMENT' }), true);
+  assert.equal(can(unrelatedCustomer, 'order:cancel', order), false);
+  assert.equal(can(seller, 'order:cancel', order), false);
+  assert.equal(can(adminWithoutAal2, 'order:cancel', order), false);
+  assert.equal(can(adminWithAal2, 'order:cancel', order), true);
+
+  for (const status of ['CRAFTING', 'SHIPPED', 'DELIVERED', 'CANCELLED'] as const) {
+    assert.equal(isCancellableOrderStatus(status), false);
+    assert.equal(can(owner, 'order:cancel', { ...order, status }), false);
+    assert.equal(can(adminWithAal2, 'order:cancel', { ...order, status }), false);
+  }
+  assert.equal(isCancellableOrderStatus('CONFIRMED'), true);
+  assert.equal(isCancellableOrderStatus('PENDING_PAYMENT'), true);
+});
+
 test('RBAC Matrix — Seller permissions enforce approval, email verification, and cross-seller isolation', () => {
   // Pending (unapproved) seller CANNOT manage products or fulfill orders
   assert.equal(can(UNAPPROVED_SELLER, 'product:manage', { sellerId: UNAPPROVED_SELLER.userId }), false);
@@ -81,22 +115,66 @@ test('RBAC Matrix — Admin has full governance across policy, sellers, orders, 
   assert.equal(can(ADMIN, 'admin:approve_seller'), true);
 });
 
-test('Firestore Security Rules enforce default-deny, role isolation, and COD protection on custom items', () => {
-  const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
-  const rules = fs.readFileSync(rulesPath, 'utf8');
+test('Supabase migrations enable RLS and enforce checkout invariants', () => {
+  const migrationPath = path.resolve(
+    process.cwd(),
+    'supabase/migrations/20261201093409_initial_handicraft_schema.sql'
+  );
+  const migration = fs.readFileSync(migrationPath, 'utf8');
 
-  // Pillar 1: Global default deny
-  assert.match(rules, /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;/);
-  // Bootstrap Admin + role checks
-  assert.match(rules, /function isAdmin\(\)/);
-  assert.match(rules, /function isApprovedSeller\(\)/);
-  // Customer cannot self-escalate roles on create or update
-  assert.match(rules, /incoming\(\)\.roles\.hasOnly\(\['CUSTOMER'\]\) && incoming\(\)\.sellerApproved == false/);
-  assert.match(rules, /affectedKeys\(\)\.hasOnly\(\['displayName', 'sellerStudioName', 'pickupPincode', 'updatedAt'\]\)/);
-  // COD blocked on customizable orders at the database rule layer
-  assert.match(rules, /\(!data\.hasCustomizableItems \|\| \(data\.codEligible == false && data\.paymentMethod != 'COD'\)\)/);
-  // Store policy writable only by Admin
-  assert.match(rules, /match \/storeConfig\/\{configId\}[\s\S]*allow create, update: if isAdmin\(\)/);
+  assert.match(migration, /alter table public\.profiles enable row level security;/);
+  assert.match(migration, /alter table public\.orders enable row level security;/);
+  assert.match(migration, /private\.current_user_has_role\('ADMIN'\)/);
+  assert.match(migration, /check \(payment_method <> 'COD' or cod_eligible\)/);
+  assert.match(migration, /check \(not has_customizable_items or \(not cod_eligible and payment_method <> 'COD'\)\)/);
+  assert.match(migration, /create policy "users can read their own role grants"/);
+});
+
+test('checkout migration keeps order rows and payment intents inside service-only transactions', () => {
+  const migration = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261201111241_create_checkout_transaction.sql'),
+    'utf8'
+  );
+  const edgeFunction = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/functions/storefront-api/index.ts'),
+    'utf8'
+  );
+
+  assert.match(migration, /create function public\.create_checkout_order/i);
+  assert.match(migration, /create function public\.capture_checkout_payment/i);
+  assert.match(migration, /security invoker/i);
+  assert.match(migration, /grant execute on function public\.create_checkout_order\(jsonb, jsonb, jsonb\) to service_role/i);
+  assert.match(migration, /grant execute on function public\.capture_checkout_payment\(text, text\) to service_role/i);
+  assert.match(edgeFunction, /kind: 'COD_BALANCE_70'/);
+  assert.match(migration, /'customer-uploads'[\s\S]*false/);
+});
+
+test('order cancellation and payment capture serialize on the order row', () => {
+  const migration = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261201120000_secure_order_cancellation.sql'),
+    'utf8'
+  );
+  const edgeFunction = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/functions/storefront-api/index.ts'),
+    'utf8'
+  );
+  const persistOrder = edgeFunction.slice(
+    edgeFunction.indexOf('async function persistOrder('),
+    edgeFunction.indexOf('async function createPendingPayment(')
+  );
+
+  assert.match(migration, /create function public\.cancel_checkout_order/i);
+  assert.match(migration, /create policy "customers and admins can read orders"[\s\S]*customer_id = \(select auth\.uid\(\)\)/);
+  assert.match(migration, /set status = 'FAILED'[\s\S]*status in \('CREATED', 'AUTHORIZED'\)/i);
+  assert.match(migration, /where o\.id = p_order_id[\s\S]*for update/i);
+  assert.match(migration, /where o\.id = v_order_id[\s\S]*for update/i);
+  assert.match(migration, /message = 'ORDER_CANCELLED'/i);
+  assert.match(migration, /grant execute on function public\.cancel_checkout_order[\s\S]*to service_role/i);
+  assert.match(edgeFunction, /path === '\/api\/orders\/cancel'/);
+  assert.match(edgeFunction, /p_expected_status: expectedStatus/);
+  assert.match(edgeFunction, /message\.includes\('ORDER_CANCELLED'\)/);
+  assert.match(persistOrder, /existing\.status === 'PENDING_PAYMENT'[\s\S]*throw new ApiError/);
+  assert.doesNotMatch(persistOrder, /\.update\(\{ status: 'CONFIRMED' \}\)/);
 });
 
 test('Catalog has 20 active products across all 5 categories with 100% unique photos, and Blog has 10 unique shoppable posts', () => {

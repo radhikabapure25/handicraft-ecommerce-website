@@ -1,20 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import {
-  collection,
-  doc,
-  getDoc,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import { auth, db, githubProvider, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { DEFAULT_STORE_POLICY } from '../domain/catalog';
+import { normalizeAuthIdentifier } from '../domain/paymentRails';
 import type {
   CorporateQuoteRecord,
+  CartLineItem,
   OrderRecord,
   OrderStatus,
   Product,
@@ -22,6 +12,8 @@ import type {
   StorePolicy,
   UserProfileRecord,
 } from '../domain/types';
+import { apiFetch } from '../lib/supabaseApi';
+import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase';
 
 export interface OtpChallengeResponse {
   ok: boolean;
@@ -39,11 +31,19 @@ export interface CredentialUserSession {
   otpVerified: boolean;
 }
 
+interface AuthIdentity {
+  uid: string;
+  displayName: string;
+  email: string;
+  phone?: string;
+}
+
 interface AuthContextValue {
-  user: User | null;
+  user: AuthIdentity | null;
   credentialUser: CredentialUserSession | null;
   isAuthenticated: boolean;
   authMethod: 'google' | 'github' | 'credentials' | 'otp' | null;
+  aal2: boolean;
   otpVerified: boolean;
   profile: UserProfileRecord | null;
   authReady: boolean;
@@ -78,8 +78,11 @@ interface AuthContextValue {
   sellerProducts: Product[];
   allUsers: UserProfileRecord[];
   storePolicy: StorePolicy;
-  saveOrderToFirestore: (order: Omit<OrderRecord, 'id' | 'createdAtLabel'>) => Promise<OrderRecord>;
-  updateOrderStatusInFirestore: (orderId: string, nextStatus: OrderStatus) => Promise<void>;
+  saveOrder: (
+    order: Omit<OrderRecord, 'id' | 'createdAtLabel'> & { items: CartLineItem[] }
+  ) => Promise<OrderRecord>;
+  updateOrderStatus: (orderId: string, nextStatus: OrderStatus) => Promise<void>;
+  cancelOrder: (orderId: string, expectedStatus: OrderStatus) => Promise<void>;
   saveCorporateQuote: (quote: Omit<CorporateQuoteRecord, 'id' | 'requesterId' | 'status' | 'createdAtLabel'>) => Promise<void>;
   updateCorporateQuoteStatus: (quoteId: string, status: CorporateQuoteRecord['status']) => Promise<void>;
   createSellerProduct: (input: {
@@ -100,317 +103,479 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [credentialUser, setCredentialUser] = useState<CredentialUserSession | null>(null);
-  // Bearer token kept strictly in React memory (never persisted to localStorage/sessionStorage)
-  const [, setSessionToken] = useState<string | null>(null);
-  const [authMethod, setAuthMethod] = useState<'google' | 'github' | 'credentials' | 'otp' | null>(null);
-  const [googleOtpVerified, setGoogleOtpVerified] = useState(false);
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
 
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function asRole(value: unknown): Role | null {
+  return value === 'CUSTOMER' || value === 'SELLER' || value === 'ADMIN' ? value : null;
+}
+
+function displayDate(value: unknown, options: Intl.DateTimeFormatOptions): string {
+  const date = typeof value === 'string' || value instanceof Date ? new Date(value) : new Date();
+  return date.toLocaleDateString('en-IN', options);
+}
+
+function toIdentity(authUser: User): AuthIdentity {
+  const metadata = asRecord(authUser.user_metadata);
+  return {
+    uid: authUser.id,
+    displayName: asString(metadata.full_name, asString(metadata.name, 'Handicraft Member')),
+    email: authUser.email ?? '',
+    phone: authUser.phone ?? undefined,
+  };
+}
+
+function toOrderRecord(rowValue: unknown, sellerIds: string[] = []): OrderRecord {
+  const row = asRecord(rowValue);
+  const upfrontPaidInr = asNumber(row.upfront_paid_paise) / 100;
+  const codBalanceInr = asNumber(row.cod_balance_paise) / 100;
+  return {
+    id: asString(row.id),
+    orderNumber: asString(row.order_number),
+    customerId: asString(row.customer_id),
+    customerName: asString(row.customer_name),
+    destPincode: asString(row.dest_pincode),
+    shippingMode: row.shipping_mode === 'SPLIT' ? 'SPLIT' : 'CONSOLIDATED',
+    hasCustomizableItems: Boolean(row.has_customizable_items),
+    codEligible: Boolean(row.cod_eligible),
+    paymentMethod:
+      row.payment_method === 'HYBRID_30_70' || row.payment_method === 'COD'
+        ? row.payment_method
+        : 'PREPAID_RAZORPAY',
+    totalInr: asNumber(row.total_paise) / 100,
+    upfrontPaidInr,
+    codBalanceInr,
+    itemCount: asNumber(row.item_count),
+    itemSummary: asString(row.item_summary),
+    sellerIds,
+    estimatedDeliveryText: asString(row.estimated_delivery_text),
+    status: (row.status as OrderStatus) || 'CONFIRMED',
+    createdAtLabel: displayDate(row.created_at, { day: 'numeric', month: 'short', year: 'numeric' }),
+  };
+}
+
+async function postApi<T>(path: string, body: unknown): Promise<T> {
+  const response = await apiFetch(path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(asString(asRecord(result).error, 'The request could not be completed.'));
+  }
+  return result as T;
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authMethod, setAuthMethod] = useState<'google' | 'github' | 'credentials' | 'otp' | null>(null);
+  const [aal2, setAal2] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [activeWorkspaceRole, setActiveWorkspaceRole] = useState<Role>('CUSTOMER');
-
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [quotes, setQuotes] = useState<CorporateQuoteRecord[]>([]);
   const [sellerProducts, setSellerProducts] = useState<Product[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfileRecord[]>([]);
   const [storePolicy, setStorePolicy] = useState<StorePolicy>(DEFAULT_STORE_POLICY);
+  const pendingOtpType = useRef<'signup' | 'email' | 'sms'>('email');
+  const requestedAuthMethod = useRef<'credentials' | 'otp' | null>(null);
 
-  // Sync global store policy (publicly readable get on /storeConfig/policy)
-  useEffect(() => {
-    const policyRef = doc(db, 'storeConfig', 'policy');
-    getDoc(policyRef)
-      .then((snap) => {
-        if (snap.exists()) {
-          const d = snap.data();
-          setStorePolicy({
-            allowHybridDeposit: Boolean(d.allowHybridDeposit),
-            hybridMinOrderInr: Number(d.hybridMinOrderInr ?? 1500),
-            hybridDepositPercent: Number(d.hybridDepositPercent ?? 30),
-            freeShippingThresholdInr: Number(d.freeShippingThresholdInr ?? 1499),
-          });
-        }
-      })
-      .catch(() => {
-        // Default policy remains active if doc not yet seeded
-      });
-  }, []);
+  const user = useMemo(() => (authUser ? toIdentity(authUser) : null), [authUser]);
 
-  // Firebase Google Auth state + UserProfile bootstrap in /users/{uid}
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
+    if (!supabase) {
+      setAuthReady(true);
+      setAuthError('Supabase is not configured. Add the project URL and publishable key to your local environment.');
+      return;
+    }
+
+    let active = true;
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      const nextUser = session?.user ?? null;
+      setAuthUser(nextUser);
       setAuthError(null);
+      setAuthReady(false);
+      setAal2(false);
 
-      if (!firebaseUser) {
-        if (!credentialUser) {
-          setProfile(null);
-          setOrders([]);
-          setQuotes([]);
-          setAllUsers([]);
-          setActiveWorkspaceRole('CUSTOMER');
-          setAuthMethod(null);
-        }
+      if (!nextUser) {
+        setProfile(null);
+        setOrders([]);
+        setQuotes([]);
+        setAllUsers([]);
+        setSellerProducts([]);
+        setActiveWorkspaceRole('CUSTOMER');
+        setAuthMethod(null);
+        setOtpVerified(false);
         setAuthReady(true);
         return;
       }
 
-      setAuthMethod('google');
-      const userRef = doc(db, 'users', firebaseUser.uid);
+      const provider = asString(asRecord(nextUser.app_metadata).provider);
+      setAuthMethod(
+        provider === 'google'
+          ? 'google'
+          : provider === 'github'
+            ? 'github'
+            : requestedAuthMethod.current ?? (provider === 'phone' ? 'otp' : 'credentials')
+      );
+      requestedAuthMethod.current = null;
+      setTimeout(() => {
+        if (!active) return;
+        void (async () => {
+          try {
+            const client = requireSupabase();
+            const [{ data: profileRow, error: profileError }, { data: assurance, error: assuranceError }] =
+              await Promise.all([
+                client
+                  .from('profiles')
+                  .select('id,email,display_name')
+                  .eq('id', nextUser.id)
+                  .maybeSingle(),
+                client.auth.mfa.getAuthenticatorAssuranceLevel(),
+              ]);
+            if (profileError) throw profileError;
+            if (assuranceError) throw assuranceError;
+            setAal2(assurance.currentLevel === 'aal2');
+            if (!profileRow) {
+              throw new Error('Your profile is not ready yet. Please sign out and try again.');
+            }
 
-      try {
-        const snap = await getDoc(userRef);
-        if (!snap.exists()) {
-          const initialRoles: Role[] = ['CUSTOMER'];
+            const [{ data: roleRows, error: roleError }, { data: sellerRow, error: sellerError }] =
+              await Promise.all([
+                client.from('user_roles').select('role').eq('user_id', nextUser.id),
+                client
+                  .from('seller_profiles')
+                  .select('studio_name,status,pickup_pincode')
+                  .eq('user_id', nextUser.id)
+                  .maybeSingle(),
+              ]);
+            if (roleError) throw roleError;
+            if (sellerError) throw sellerError;
 
-          const payload: Record<string, unknown> = {
-            uid: firebaseUser.uid,
-            displayName: (firebaseUser.displayName || 'Handicraft Member').slice(0, 100),
-            email: (firebaseUser.email || 'member@handicraft.in').slice(0, 180),
-            roles: initialRoles,
-            sellerApproved: false,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          };
-          await setDoc(userRef, payload);
-          setProfile({
-            uid: firebaseUser.uid,
-            displayName: String(payload.displayName),
-            email: String(payload.email),
-            roles: initialRoles,
-            sellerApproved: false,
-          });
-        } else {
-          const data = snap.data();
-          setProfile({
-            uid: String(data.uid),
-            displayName: String(data.displayName),
-            email: String(data.email),
-            roles: Array.isArray(data.roles) ? (data.roles as Role[]) : ['CUSTOMER'],
-            sellerApproved: Boolean(data.sellerApproved),
-            sellerStudioName: data.sellerStudioName ? String(data.sellerStudioName) : undefined,
-            pickupPincode: data.pickupPincode ? String(data.pickupPincode) : undefined,
-          });
-        }
-      } catch (err) {
-        console.error('Failed to bootstrap user profile:', err);
-        setAuthError(err instanceof Error ? err.message : 'Unable to load user profile.');
-      } finally {
-        setAuthReady(true);
-      }
+            const roles = (roleRows ?? [])
+              .map((row) => asRole(asRecord(row).role))
+              .filter((role): role is Role => role !== null);
+            const seller = asRecord(sellerRow);
+            setProfile({
+              uid: asString(asRecord(profileRow).id),
+              displayName: asString(asRecord(profileRow).display_name, 'Handicraft Member'),
+              email: asString(asRecord(profileRow).email, nextUser.email ?? ''),
+              roles: roles.length > 0 ? roles : ['CUSTOMER'],
+              sellerApproved: seller.status === 'APPROVED',
+              sellerStudioName: asString(seller.studio_name) || undefined,
+              pickupPincode: asString(seller.pickup_pincode) || undefined,
+            });
+            setAuthReady(true);
+          } catch (error) {
+            if (!active) return;
+            setProfile(null);
+            setAuthError(error instanceof Error ? error.message : 'Unable to load your profile.');
+            setAuthReady(true);
+          }
+        })();
+      }, 0);
     });
 
-    return () => unsubscribe();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
   }, []);
 
-  // Firestore real-time listeners once Firebase auth is ready & authenticated
   useEffect(() => {
-    if (!authReady || !user || !profile) return;
-
-    const isAdminUser = profile.roles.includes('ADMIN');
-    const isSellerUser = profile.roles.includes('SELLER') && profile.sellerApproved;
-
-    const unsubscribers: Array<() => void> = [];
-
-    const ordersPath = 'orders';
-    const ordersQuery = isAdminUser
-      ? query(collection(db, ordersPath))
-      : isSellerUser && activeWorkspaceRole === 'SELLER'
-      ? query(collection(db, ordersPath), where('sellerIds', 'array-contains', user.uid))
-      : query(collection(db, ordersPath), where('customerId', '==', user.uid));
-
-    unsubscribers.push(
-      onSnapshot(
-        ordersQuery,
-        (snapshot) => {
-          const mapped: OrderRecord[] = snapshot.docs.map((d) => {
-            const data = d.data();
-            const created = data.createdAt?.toDate ? data.createdAt.toDate() : new Date();
-            return {
-              id: d.id,
-              orderNumber: String(data.orderNumber),
-              customerId: String(data.customerId),
-              customerName: String(data.customerName),
-              destPincode: String(data.destPincode),
-              shippingMode: data.shippingMode,
-              hasCustomizableItems: Boolean(data.hasCustomizableItems),
-              codEligible: Boolean(data.codEligible),
-              paymentMethod: data.paymentMethod,
-              totalInr: Number(data.totalInr),
-              upfrontPaidInr: Number(data.upfrontPaidInr),
-              codBalanceInr: Number(data.codBalanceInr),
-              itemCount: Number(data.itemCount),
-              itemSummary: String(data.itemSummary),
-              sellerIds: Array.isArray(data.sellerIds) ? data.sellerIds : [],
-              estimatedDeliveryText: String(data.estimatedDeliveryText),
-              status: data.status as OrderStatus,
-              createdAtLabel: created.toLocaleDateString('en-IN', {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-              }),
-            };
-          });
-          setOrders(mapped);
-        },
-        (error) => {
-          console.error('Orders snapshot error:', error);
+    if (!supabase) return;
+    let active = true;
+    void supabase
+      .from('store_policy')
+      .select('allow_hybrid_deposit,hybrid_min_order_paise,hybrid_deposit_percent,free_shipping_threshold_paise')
+      .eq('id', 'main')
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setAuthError(error.message);
+          return;
         }
-      )
-    );
-
-    const quotesPath = 'corporateQuotes';
-    const quotesQuery = isAdminUser
-      ? query(collection(db, quotesPath))
-      : query(collection(db, quotesPath), where('requesterId', '==', user.uid));
-
-    unsubscribers.push(
-      onSnapshot(
-        quotesQuery,
-        (snapshot) => {
-          const mapped: CorporateQuoteRecord[] = snapshot.docs.map((d) => {
-            const data = d.data();
-            const created = data.createdAt?.toDate ? data.createdAt.toDate() : new Date();
-            return {
-              id: d.id,
-              requesterId: String(data.requesterId),
-              companyName: String(data.companyName),
-              contactName: String(data.contactName),
-              occasion: String(data.occasion),
-              quantity: Number(data.quantity),
-              budgetPerBoxInr: Number(data.budgetPerBoxInr),
-              deliveryPincode: String(data.deliveryPincode),
-              notes: String(data.notes || ''),
-              status: data.status,
-              createdAtLabel: created.toLocaleDateString('en-IN', {
-                day: 'numeric',
-                month: 'short',
-              }),
-            };
-          });
-          setQuotes(mapped);
-        },
-        (error) => {
-          console.error('Quotes snapshot error:', error);
-        }
-      )
-    );
-
-    const productsQuery = isAdminUser
-      ? query(collection(db, 'products'))
-      : query(collection(db, 'products'), where('active', '==', true));
-
-    unsubscribers.push(
-      onSnapshot(
-        productsQuery,
-        (snapshot) => {
-          const mapped: Product[] = snapshot.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              slug: d.id,
-              sellerId: String(data.sellerId),
-              sellerName: String(data.sellerName),
-              pickupPincode: '302001',
-              title: String(data.title),
-              subtitle: `Handcrafted by ${String(data.sellerName)}`,
-              description: `Artisan SKU listed directly via Handicraft Seller Studio (${String(data.fulfillmentType)}).`,
-              category: data.category,
-              imageUrl: '/src/assets/images/product_birthday_hamper_1796026173138.jpg',
-              fulfillmentType: data.fulfillmentType,
-              craftingLeadDays: Number(data.craftingLeadDays),
-              giftBoxEligible: Boolean(data.giftBoxEligible),
-              giftBoxSizeSlot: data.giftBoxSizeSlot,
-              isCustomizable: Boolean(data.isCustomizable),
-              customizationSchema: data.isCustomizable
-                ? { allowGiftNote: true, maxGiftNoteChars: 120, allowEngraving: true, maxEngravingChars: 20 }
-                : {},
-              model3DType: 'photo_frame',
-              variants: [
-                {
-                  id: `${d.id}-std`,
-                  label: 'Studio Edition',
-                  priceInr: Number(data.priceInr),
-                  weightGrams: 350,
-                  stockQty: Number(data.stockQty),
-                },
-              ],
-              rating: 4.9,
-              reviewCount: 1,
-              active: Boolean(data.active),
-            };
-          });
-          setSellerProducts(mapped);
-        },
-        (error) => {
-          console.error('Products snapshot error:', error);
-        }
-      )
-    );
-
-    if (isAdminUser) {
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'users')),
-          (snapshot) => {
-            const list: UserProfileRecord[] = snapshot.docs.map((d) => {
-              const data = d.data();
-              return {
-                uid: String(data.uid),
-                displayName: String(data.displayName),
-                email: String(data.email),
-                roles: Array.isArray(data.roles) ? (data.roles as Role[]) : ['CUSTOMER'],
-                sellerApproved: Boolean(data.sellerApproved),
-                sellerStudioName: data.sellerStudioName ? String(data.sellerStudioName) : undefined,
-                pickupPincode: data.pickupPincode ? String(data.pickupPincode) : undefined,
-              };
-            });
-            setAllUsers(list);
-          },
-          (error) => {
-            console.error('Users snapshot error:', error);
-          }
-        )
-      );
-    }
-
+        if (!data) return;
+        const row = asRecord(data);
+        setStorePolicy({
+          allowHybridDeposit: Boolean(row.allow_hybrid_deposit),
+          hybridMinOrderInr: asNumber(row.hybrid_min_order_paise, 150000) / 100,
+          hybridDepositPercent: asNumber(row.hybrid_deposit_percent, 30),
+          freeShippingThresholdInr: asNumber(row.free_shipping_threshold_paise, 149900) / 100,
+        });
+      });
     return () => {
-      unsubscribers.forEach((fn) => fn());
+      active = false;
     };
-  }, [authReady, user, profile, activeWorkspaceRole]);
+  }, []);
 
-  const signInWithGoogle = async (): Promise<boolean> => {
+  const refreshRecords = useCallback(async () => {
+    if (!supabase || !authUser || !profile) return;
+    const isAdmin = profile.roles.includes('ADMIN');
+    const isApprovedSeller =
+      profile.roles.includes('SELLER') && profile.sellerApproved && activeWorkspaceRole === 'SELLER';
+
+    try {
+      let orderRows: unknown[] = [];
+      if (isApprovedSeller && !isAdmin) {
+        const sellerResult = await postApi<{ orders?: unknown[] }>('/api/orders/seller', {});
+        orderRows = sellerResult.orders ?? [];
+      } else {
+        let query = supabase
+          .from('orders')
+          .select('id,order_number,customer_id,customer_name,dest_pincode,shipping_mode,has_customizable_items,cod_eligible,payment_method,total_paise,upfront_paid_paise,cod_balance_paise,item_count,item_summary,estimated_delivery_text,status,created_at')
+          .order('created_at', { ascending: false });
+        if (!isAdmin) query = query.eq('customer_id', authUser.id);
+        const { data, error } = await query;
+        if (error) throw error;
+        orderRows = data ?? [];
+      }
+
+      const orderIds = orderRows.map((row) => asString(asRecord(row).id)).filter(Boolean);
+      let sellerIdsByOrder = new Map<string, string[]>();
+      if (orderIds.length > 0 && !isApprovedSeller) {
+        const { data: itemRows, error } = await supabase
+          .from('order_items')
+          .select('order_id,seller_id')
+          .in('order_id', orderIds);
+        if (error) throw error;
+        sellerIdsByOrder = new Map();
+        for (const item of itemRows ?? []) {
+          const row = asRecord(item);
+          const orderId = asString(row.order_id);
+          const sellerId = asString(row.seller_id);
+          if (!orderId || !sellerId) continue;
+          sellerIdsByOrder.set(orderId, [...(sellerIdsByOrder.get(orderId) ?? []), sellerId]);
+        }
+      }
+      setOrders(
+        orderRows.map((row) => {
+          const orderId = asString(asRecord(row).id);
+          const sellerIds = sellerIdsByOrder.get(orderId) ?? [];
+          return toOrderRecord(row, [...new Set(sellerIds)]);
+        })
+      );
+
+      let quoteQuery = supabase
+        .from('corporate_quotes')
+        .select('id,requester_id,company_name,contact_name,occasion,quantity,budget_per_box_paise,delivery_pincode,notes,status,created_at')
+        .order('created_at', { ascending: false });
+      if (!isAdmin) quoteQuery = quoteQuery.eq('requester_id', authUser.id);
+      const { data: quoteRows, error: quoteError } = await quoteQuery;
+      if (quoteError) throw quoteError;
+      setQuotes(
+        (quoteRows ?? []).map((value) => {
+          const row = asRecord(value);
+          return {
+            id: asString(row.id),
+            requesterId: asString(row.requester_id),
+            companyName: asString(row.company_name),
+            contactName: asString(row.contact_name),
+            occasion: asString(row.occasion),
+            quantity: asNumber(row.quantity),
+            budgetPerBoxInr: asNumber(row.budget_per_box_paise) / 100,
+            deliveryPincode: asString(row.delivery_pincode),
+            notes: asString(row.notes),
+            status: row.status as CorporateQuoteRecord['status'],
+            createdAtLabel: displayDate(row.created_at, { day: 'numeric', month: 'short' }),
+          };
+        })
+      );
+
+      let productQuery = supabase
+        .from('products')
+        .select('id,slug,seller_id,title,subtitle,description,category,image_url,gallery_images,fulfillment_type,crafting_lead_days,gift_box_eligible,gift_box_size_slot,is_customizable,customization_schema,model_3d_type,rating,review_count,active')
+        .is('deleted_at', null);
+      if (!isAdmin) productQuery = productQuery.eq('active', true);
+      const { data: productRows, error: productError } = await productQuery;
+      if (productError) throw productError;
+
+      const productIds = (productRows ?? []).map((row) => asString(asRecord(row).id)).filter(Boolean);
+      const sellerProfileIds = [
+        ...new Set((productRows ?? []).map((row) => asString(asRecord(row).seller_id)).filter(Boolean)),
+      ];
+      const [variantResult, sellerResult] = await Promise.all([
+        productIds.length
+          ? supabase
+              .from('product_variants')
+              .select('id,product_id,label,price_paise,weight_grams,stock_qty')
+              .in('product_id', productIds)
+              .eq('active', true)
+          : Promise.resolve({ data: [], error: null }),
+        sellerProfileIds.length
+          ? supabase
+              .from('seller_profiles')
+              .select('id,user_id,studio_name,pickup_pincode')
+              .in('id', sellerProfileIds)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (variantResult.error) throw variantResult.error;
+      if (sellerResult.error) throw sellerResult.error;
+      const variantsByProduct = new Map<string, Product['variants']>();
+      for (const value of variantResult.data ?? []) {
+        const row = asRecord(value);
+        const productId = asString(row.product_id);
+        if (!productId) continue;
+        variantsByProduct.set(productId, [
+          ...(variantsByProduct.get(productId) ?? []),
+          {
+            id: asString(row.id),
+            label: asString(row.label, 'Studio Edition'),
+            priceInr: asNumber(row.price_paise) / 100,
+            weightGrams: asNumber(row.weight_grams),
+            stockQty: asNumber(row.stock_qty),
+          },
+        ]);
+      }
+      const sellersByProfileId = new Map(
+        (sellerResult.data ?? []).map((value) => {
+          const row = asRecord(value);
+          return [
+            asString(row.id),
+            {
+              userId: asString(row.user_id),
+              name: asString(row.studio_name, 'Artisan Studio'),
+              pincode: asString(row.pickup_pincode, '302001'),
+            },
+          ] as const;
+        })
+      );
+      setSellerProducts(
+        (productRows ?? []).map((value) => {
+          const row = asRecord(value);
+          const id = asString(row.id);
+          const seller = sellersByProfileId.get(asString(row.seller_id));
+          const rawGallery = Array.isArray(row.gallery_images) ? row.gallery_images : [];
+          const customization = asRecord(row.customization_schema);
+          return {
+            id,
+            slug: asString(row.slug, id),
+            sellerId: seller?.userId ?? '',
+            sellerName: seller?.name ?? 'Artisan Studio',
+            pickupPincode: seller?.pincode ?? '302001',
+            title: asString(row.title),
+            subtitle: asString(row.subtitle),
+            description: asString(row.description),
+            category: asString(row.category) as Product['category'],
+            imageUrl: asString(row.image_url),
+            galleryImages: rawGallery.filter((item): item is string => typeof item === 'string'),
+            fulfillmentType: row.fulfillment_type === 'MADE_TO_ORDER' ? 'MADE_TO_ORDER' : 'READY_TO_SHIP',
+            craftingLeadDays: asNumber(row.crafting_lead_days),
+            giftBoxEligible: Boolean(row.gift_box_eligible),
+            giftBoxSizeSlot: asString(row.gift_box_size_slot, 'SMALL') as Product['giftBoxSizeSlot'],
+            isCustomizable: Boolean(row.is_customizable),
+            customizationSchema: customization,
+            model3DType: asString(row.model_3d_type, 'photo_frame') as Product['model3DType'],
+            variants: variantsByProduct.get(id) ?? [],
+            rating: asNumber(row.rating),
+            reviewCount: asNumber(row.review_count),
+            active: Boolean(row.active),
+          };
+        })
+      );
+
+      if (isAdmin) {
+        const { data: profileRows, error: usersError } = await supabase
+          .from('profiles')
+          .select('id,email,display_name')
+          .is('deleted_at', null);
+        if (usersError) throw usersError;
+        const profileIds = (profileRows ?? []).map((row) => asString(asRecord(row).id)).filter(Boolean);
+        const [roleResult, sellerProfileResult] = await Promise.all([
+          profileIds.length
+            ? supabase.from('user_roles').select('user_id,role').in('user_id', profileIds)
+            : Promise.resolve({ data: [], error: null }),
+          profileIds.length
+            ? supabase
+                .from('seller_profiles')
+                .select('user_id,status,studio_name,pickup_pincode')
+                .in('user_id', profileIds)
+            : Promise.resolve({ data: [], error: null }),
+        ]);
+        if (roleResult.error) throw roleResult.error;
+        if (sellerProfileResult.error) throw sellerProfileResult.error;
+        const rolesByUser = new Map<string, Role[]>();
+        for (const value of roleResult.data ?? []) {
+          const row = asRecord(value);
+          const uid = asString(row.user_id);
+          const role = asRole(row.role);
+          if (uid && role) rolesByUser.set(uid, [...(rolesByUser.get(uid) ?? []), role]);
+        }
+        const sellersByUser = new Map(
+          (sellerProfileResult.data ?? []).map((value) => {
+            const row = asRecord(value);
+            return [
+              asString(row.user_id),
+              {
+                approved: row.status === 'APPROVED',
+                studioName: asString(row.studio_name),
+                pincode: asString(row.pickup_pincode),
+              },
+            ] as const;
+          })
+        );
+        setAllUsers(
+          (profileRows ?? []).map((value) => {
+            const row = asRecord(value);
+            const uid = asString(row.id);
+            const seller = sellersByUser.get(uid);
+            return {
+              uid,
+              displayName: asString(row.display_name, 'Handicraft Member'),
+              email: asString(row.email),
+              roles: rolesByUser.get(uid) ?? ['CUSTOMER'],
+              sellerApproved: seller?.approved ?? false,
+              sellerStudioName: seller?.studioName || undefined,
+              pickupPincode: seller?.pincode || undefined,
+            };
+          })
+        );
+      } else {
+        setAllUsers([]);
+      }
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Unable to load account data.');
+    }
+  }, [activeWorkspaceRole, authUser, profile]);
+
+  useEffect(() => {
+    if (authReady && authUser && profile) void refreshRecords();
+  }, [authReady, authUser, profile, refreshRecords]);
+
+  const signInWithOAuth = async (provider: 'google' | 'github'): Promise<boolean> => {
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
-      setCredentialUser(null);
-      setSessionToken(null);
-      setAuthMethod('google');
+      const client = requireSupabase();
+      const { error } = await client.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: window.location.origin },
+      });
+      if (error) throw error;
       return true;
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google Sign-In was cancelled.');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : `Unable to sign in with ${provider}.`);
       return false;
     }
   };
 
-  const signInWithGitHub = async (): Promise<boolean> => {
-    setAuthError(null);
-    try {
-      await signInWithPopup(auth, githubProvider);
-      setCredentialUser(null);
-      setSessionToken(null);
-      setAuthMethod('github');
-      return true;
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'GitHub Sign-In was cancelled.');
-      return false;
-    }
-  };
+  const signInWithGoogle = () => signInWithOAuth('google');
+  const signInWithGitHub = () => signInWithOAuth('github');
 
   const registerWithCredentials = async (input: {
     name: string;
@@ -419,16 +584,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     password: string;
   }): Promise<OtpChallengeResponse> => {
     setAuthError(null);
-    const res = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
+    const client = requireSupabase();
+    const { data, error } = await client.auth.signUp({
+      email: input.email.trim().toLowerCase(),
+      password: input.password,
+      options: {
+        data: {
+          full_name: input.name.trim().slice(0, 100),
+          phone_e164: input.phone ? normalizeAuthIdentifier(input.phone).normalized : null,
+        },
+        emailRedirectTo: window.location.origin,
+      },
     });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Could not create account.');
-    }
-    return data as OtpChallengeResponse;
+    if (error) throw error;
+    if (!data.user) throw new Error('Supabase did not return a user for this signup.');
+    pendingOtpType.current = 'signup';
+    requestedAuthMethod.current = 'otp';
+    return {
+      ok: true,
+      identifier: input.email.trim().toLowerCase(),
+      channel: 'email',
+      expiresInSec: 300,
+      deliveryMode: 'live',
+    };
   };
 
   const loginWithCredentials = async (input: {
@@ -437,30 +615,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     requireOtp?: boolean;
   }): Promise<{ requiresOtp: boolean; challenge?: OtpChallengeResponse }> => {
     setAuthError(null);
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Could not sign in.');
+    if (input.requireOtp) {
+      throw new Error('Password plus OTP is not available here. Use Supabase Authenticator MFA when it is configured.');
     }
-    if (data.requiresOtp) {
-      return { requiresOtp: true, challenge: data as OtpChallengeResponse };
-    }
-
-    const sessionUser = data.user as CredentialUserSession;
-    setSessionToken(String(data.token));
-    setCredentialUser(sessionUser);
-    setAuthMethod('credentials');
-    setProfile({
-      uid: sessionUser.uid,
-      displayName: sessionUser.displayName,
-      email: sessionUser.email,
-      roles: ['CUSTOMER'],
-      sellerApproved: false,
+    const { error } = await requireSupabase().auth.signInWithPassword({
+      email: input.email.trim().toLowerCase(),
+      password: input.password,
     });
+    if (error) throw error;
+    requestedAuthMethod.current = 'credentials';
     return { requiresOtp: false };
   };
 
@@ -470,192 +633,109 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     name?: string;
   }): Promise<OtpChallengeResponse> => {
     setAuthError(null);
-    const res = await fetch('/api/auth/otp/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        identifier: input.identifier,
-        purpose: input.purpose || 'LOGIN',
-        name: input.name,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Could not send 6-digit OTP.');
+    const normalized = normalizeAuthIdentifier(input.identifier);
+    if (!normalized.valid || !normalized.type) {
+      throw new Error(normalized.error || 'Enter a valid email address or Indian mobile number.');
     }
-    return data as OtpChallengeResponse;
+    const client = requireSupabase();
+    const options = {
+      shouldCreateUser: true,
+      data: input.name ? { full_name: input.name.slice(0, 100) } : undefined,
+    };
+    const { error } =
+      normalized.type === 'email'
+        ? await client.auth.signInWithOtp({ email: normalized.normalized, options })
+        : await client.auth.signInWithOtp({ phone: normalized.normalized, options });
+    if (error) throw error;
+    pendingOtpType.current = normalized.type === 'email' ? 'email' : 'sms';
+    requestedAuthMethod.current = 'otp';
+    return {
+      ok: true,
+      identifier: normalized.normalized,
+      channel: normalized.type,
+      expiresInSec: 300,
+      deliveryMode: 'live',
+    };
   };
 
   const verifyOtp = async (input: { identifier: string; code: string; name?: string }): Promise<void> => {
     setAuthError(null);
-    const res = await fetch('/api/auth/otp/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'OTP verification failed.');
+    const normalized = normalizeAuthIdentifier(input.identifier);
+    if (!normalized.valid || !normalized.type) {
+      throw new Error(normalized.error || 'Enter a valid email address or Indian mobile number.');
     }
-
-    if (user) {
-      // Upgraded an active Google login session with 2FA OTP verification
-      setGoogleOtpVerified(true);
-      return;
-    }
-
-    const sessionUser = data.user as CredentialUserSession;
-    setSessionToken(String(data.token));
-    setCredentialUser(sessionUser);
-    setAuthMethod(sessionUser.uid.startsWith('cred_') ? 'credentials' : 'otp');
-    setProfile({
-      uid: sessionUser.uid,
-      displayName: sessionUser.displayName,
-      email: sessionUser.email,
-      roles: ['CUSTOMER'],
-      sellerApproved: false,
-    });
+    const client = requireSupabase();
+    const result =
+      normalized.type === 'email'
+        ? await client.auth.verifyOtp({
+            email: normalized.normalized,
+            token: input.code.trim(),
+            type: pendingOtpType.current === 'signup' ? 'signup' : 'email',
+          })
+        : await client.auth.verifyOtp({
+            phone: normalized.normalized,
+            token: input.code.trim(),
+            type: 'sms',
+          });
+    if (result.error) throw result.error;
+    if (!result.data.session) throw new Error('OTP verification succeeded but no authenticated session was returned.');
+    requestedAuthMethod.current = 'otp';
+    setOtpVerified(true);
   };
 
   const signOutUser = async () => {
-    if (user) {
-      await signOut(auth);
-    }
-    setCredentialUser(null);
-    setSessionToken(null);
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    setAuthUser(null);
     setAuthMethod(null);
-    setGoogleOtpVerified(false);
+    setAal2(false);
+    setOtpVerified(false);
     setProfile(null);
     setOrders([]);
     setQuotes([]);
     setAllUsers([]);
+    setSellerProducts([]);
     setActiveWorkspaceRole('CUSTOMER');
   };
 
-  const isAuthenticated = Boolean(user || credentialUser);
-  const otpVerified = Boolean(credentialUser?.otpVerified || googleOtpVerified);
-
-  const saveOrderToFirestore = async (
-    order: Omit<OrderRecord, 'id' | 'createdAtLabel'>
+  const saveOrder = async (
+    order: Omit<OrderRecord, 'id' | 'createdAtLabel'> & { items: CartLineItem[] }
   ): Promise<OrderRecord> => {
-    const orderId = `ord-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    const nowLabel = new Date().toLocaleDateString('en-IN', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
+    const result = await postApi<{ order: unknown }>('/api/orders/create', {
+      ...order,
+      pincode: order.destPincode,
     });
-
-    if (!user) {
-      const localRecord: OrderRecord = {
-        ...order,
-        id: orderId,
-        customerId: credentialUser?.uid || order.customerId || 'guest',
-        createdAtLabel: nowLabel,
-      };
-      setOrders((prev) => [localRecord, ...prev]);
-      return localRecord;
-    }
-
-    const sellerIds = Array.from(new Set(order.sellerIds.filter(Boolean))).slice(0, 10);
-    if (sellerIds.length === 0) sellerIds.push('seller-handicraft-studio');
-    const path = `orders/${orderId}`;
-    try {
-      await setDoc(doc(db, 'orders', orderId), {
-        orderNumber: order.orderNumber.slice(0, 40),
-        customerId: user.uid,
-        customerName: (order.customerName || user.displayName || 'Customer').slice(0, 100),
-        destPincode: order.destPincode.slice(0, 6),
-        shippingMode: order.shippingMode,
-        hasCustomizableItems: order.hasCustomizableItems,
-        codEligible: order.codEligible,
-        paymentMethod: order.paymentMethod,
-        totalInr: order.totalInr,
-        upfrontPaidInr: order.upfrontPaidInr,
-        codBalanceInr: order.codBalanceInr,
-        itemCount: order.itemCount,
-        itemSummary: order.itemSummary.slice(0, 500),
-        sellerIds,
-        estimatedDeliveryText: order.estimatedDeliveryText.slice(0, 140),
-        status: 'CONFIRMED',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      return { ...order, id: orderId, customerId: user.uid, sellerIds, createdAtLabel: nowLabel };
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, path);
-    }
+    if (!result.order) throw new Error('The order service did not return a saved order.');
+    return toOrderRecord(result.order, order.sellerIds);
   };
 
-  const updateOrderStatusInFirestore = async (orderId: string, nextStatus: OrderStatus) => {
-    if (!user) {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o))
-      );
-      return;
-    }
-    const path = `orders/${orderId}`;
+  const updateOrderStatus = async (orderId: string, nextStatus: OrderStatus) => {
+    await postApi('/api/orders/update-status', { orderId, status: nextStatus });
+    await refreshRecords();
+  };
+
+  const cancelOrder = async (orderId: string, expectedStatus: OrderStatus) => {
     try {
-      await updateDoc(doc(db, 'orders', orderId), {
-        status: nextStatus,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
+      await postApi('/api/orders/cancel', { orderId, expectedStatus });
+    } finally {
+      await refreshRecords();
     }
   };
 
   const saveCorporateQuote = async (
     quote: Omit<CorporateQuoteRecord, 'id' | 'requesterId' | 'status' | 'createdAtLabel'>
   ) => {
-    const quoteId = `quote-${Date.now()}`;
-    const nowLabel = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-    if (!user) {
-      setQuotes((prev) => [
-        {
-          ...quote,
-          id: quoteId,
-          requesterId: credentialUser?.uid || 'guest',
-          status: 'NEW',
-          createdAtLabel: nowLabel,
-        },
-        ...prev,
-      ]);
-      return;
-    }
-    const path = `corporateQuotes/${quoteId}`;
-    try {
-      await setDoc(doc(db, 'corporateQuotes', quoteId), {
-        requesterId: user.uid,
-        companyName: quote.companyName.trim().slice(0, 120),
-        contactName: quote.contactName.trim().slice(0, 100),
-        occasion: quote.occasion.trim().slice(0, 80),
-        quantity: quote.quantity,
-        budgetPerBoxInr: quote.budgetPerBoxInr,
-        deliveryPincode: quote.deliveryPincode.trim().slice(0, 6),
-        notes: quote.notes.trim().slice(0, 600),
-        status: 'NEW',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, path);
-    }
+    await postApi('/api/corporate-quotes/create', quote);
+    await refreshRecords();
   };
 
   const updateCorporateQuoteStatus = async (
     quoteId: string,
     status: CorporateQuoteRecord['status']
   ) => {
-    if (!user) return;
-    const path = `corporateQuotes/${quoteId}`;
-    try {
-      await updateDoc(doc(db, 'corporateQuotes', quoteId), {
-        status,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-    }
+    await postApi('/api/admin/corporate-quotes/update-status', { quoteId, status });
+    await refreshRecords();
   };
 
   const createSellerProduct = async (input: {
@@ -669,117 +749,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isCustomizable: boolean;
     stockQty: number;
   }) => {
-    if (!user || !profile) return;
-    const productId = `sku-custom-${Date.now()}`;
-    const path = `products/${productId}`;
-    try {
-      await setDoc(doc(db, 'products', productId), {
-        id: productId,
-        sellerId: user.uid,
-        sellerName: (profile.sellerStudioName || profile.displayName || 'Artisan Studio').slice(0, 100),
-        title: input.title.trim().slice(0, 120),
-        category: input.category,
-        priceInr: input.priceInr,
-        fulfillmentType: input.fulfillmentType,
-        craftingLeadDays: input.craftingLeadDays,
-        giftBoxEligible: input.giftBoxEligible,
-        giftBoxSizeSlot: input.giftBoxSizeSlot,
-        isCustomizable: input.isCustomizable,
-        stockQty: input.stockQty,
-        active: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, path);
-    }
+    await postApi('/api/seller/products/create', input);
+    await refreshRecords();
   };
 
   const updateStorePolicy = async (policy: StorePolicy) => {
+    await postApi('/api/admin/store-policy/update', policy);
     setStorePolicy(policy);
-    if (!user) return;
-    const path = 'storeConfig/policy';
-    try {
-      await setDoc(doc(db, 'storeConfig', 'policy'), {
-        allowHybridDeposit: policy.allowHybridDeposit,
-        hybridMinOrderInr: policy.hybridMinOrderInr,
-        hybridDepositPercent: policy.hybridDepositPercent,
-        freeShippingThresholdInr: policy.freeShippingThresholdInr,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, path);
-    }
   };
 
   const approveSellerRole = async (targetUid: string, approved: boolean) => {
-    if (!user) return;
-    const target = allUsers.find((u) => u.uid === targetUid);
-    if (!target) return;
-    const nextRoles: Role[] = approved
-      ? Array.from(new Set<Role>([...target.roles, 'SELLER']))
-      : target.roles.filter((r) => r !== 'SELLER');
-    if (nextRoles.length === 0) nextRoles.push('CUSTOMER');
-    const path = `users/${targetUid}`;
-    try {
-      await updateDoc(doc(db, 'users', targetUid), {
-        roles: nextRoles,
-        sellerApproved: approved,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-    }
+    await postApi('/api/admin/sellers/approve', { targetUid, approved });
+    await refreshRecords();
   };
 
   const requestSellerOnboarding = async (studioName: string, pickupPincode: string) => {
-    const trimmedName = studioName.trim().slice(0, 100);
-    const trimmedPin = pickupPincode.trim().slice(0, 6);
-    if (!user) {
-      if (!credentialUser) return;
-      setProfile((prev) =>
-        prev
-          ? {
-              ...prev,
-              sellerStudioName: trimmedName,
-              pickupPincode: trimmedPin,
-            }
-          : prev
-      );
-      return;
-    }
-    const path = `users/${user.uid}`;
-    try {
-      await updateDoc(doc(db, 'users', user.uid), {
-        sellerStudioName: trimmedName,
-        pickupPincode: trimmedPin,
-        updatedAt: serverTimestamp(),
-      });
-      setProfile((prev) =>
-        prev
-          ? {
-              ...prev,
-              sellerStudioName: trimmedName,
-              pickupPincode: trimmedPin,
-            }
-          : prev
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-    }
+    await postApi('/api/seller/onboarding', { studioName, pickupPincode });
+    await refreshRecords();
   };
+
+  const isAuthenticated = Boolean(authUser);
+  const authMethodValue =
+    authMethod ??
+    (authUser && asString(asRecord(authUser.app_metadata).provider) === 'email' ? 'credentials' : null);
+  const currentUser = user;
+  const currentCredentialUser =
+    currentUser && (authMethodValue === 'credentials' || authMethodValue === 'otp')
+      ? { ...currentUser, otpVerified }
+      : null;
 
   return (
     <AuthContext.Provider
       value={{
-        user,
-        credentialUser,
+        user: currentUser,
+        credentialUser: currentCredentialUser,
         isAuthenticated,
-        authMethod,
+        authMethod: authMethodValue,
+        aal2,
         otpVerified,
         profile,
         authReady,
-        authError,
+        authError: isSupabaseConfigured ? authError : 'Supabase is not configured. Add the project URL and publishable key.',
         authModalOpen,
         openAuthModal: () => setAuthModalOpen(true),
         closeAuthModal: () => setAuthModalOpen(false),
@@ -797,8 +807,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sellerProducts,
         allUsers,
         storePolicy,
-        saveOrderToFirestore,
-        updateOrderStatusInFirestore,
+        saveOrder,
+        updateOrderStatus,
+        cancelOrder,
         saveCorporateQuote,
         updateCorporateQuoteStatus,
         createSellerProduct,
@@ -813,7 +824,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
-  return ctx;
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used inside AuthProvider');
+  return context;
 }

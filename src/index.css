@@ -1,0 +1,117 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #FBF9FD;
+  --color-surface: #F3EFFA;
+  --color-surface-blue: #EDF4FC;
+  --color-border-soft: #E5DEF0;
+  --color-ink: #211B2E;
+  --color-ink-muted: #5A5268;
+  --color-lavender: #5E43A6;
+  --color-lavender-dark: #4B338C;
+  --color-lavender-soft: #E9E2F8;
+  --color-baby-blue: #4A7FB5;
+}
+
+:root {
+  color-scheme: light;
+  --hc-canvas: #FBF9FD;
+  --hc-ink: #211B2E;
+}
+
+.dark {
+  color-scheme: dark;
+  --hc-canvas: #100D18;
+  --hc-ink: #F5F1FC;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--hc-canvas);
+    color: var(--hc-ink);
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+    transition: background-color 240ms ease, color 240ms ease;
+  }
+
+  .dark body {
+    letter-spacing: 0.008em;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :focus-visible {
+    outline: 3px solid rgba(94, 67, 166, 0.38);
+    outline-offset: 3px;
+  }
+
+  body {
+    min-width: 320px;
+    min-height: 100dvh;
+  }
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+
+/* Subtle alive floating motion for artistic illustrations and hand-drawn ink accents */
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0) rotate(0.6deg);
+  }
+}
+
+@keyframes gentleSway {
+  0%, 100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(1.8deg);
+  }
+}
+
+.animate-float-slow {
+  animation: gentleFloat 5.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-sway-slow {
+  animation: gentleSway 6.4s ease-in-out infinite;
+  transform-origin: bottom center;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow,
+  .animate-sway-slow {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

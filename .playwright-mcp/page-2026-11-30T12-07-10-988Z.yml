@@ -1,0 +1,554 @@
+- generic [ref=f1e3]:
+  - generic [ref=f1e4]:
+    - button "Free shipping across India above ₹1,499 · Automated Saturday 15% OFF (Starts in 4d 06h 22m 49s)" [ref=f1e5] [cursor=pointer]
+    - button "Dismiss announcement bar" [ref=f1e6] [cursor=pointer]
+  - banner [ref=f1e10]:
+    - generic [ref=f1e11]:
+      - link "Handicraft" [ref=f1e12] [cursor=pointer]:
+        - /url: "#top"
+      - generic [ref=f1e13]:
+        - button "Notifications and New Product Alerts (5 unread)" [ref=f1e15] [cursor=pointer]:
+          - generic [ref=f1e19]: "5"
+        - button "Switch to dark mode" [ref=f1e20] [cursor=pointer]
+        - button "Login with OTP, Password, or Google" [ref=f1e23] [cursor=pointer]
+        - button "0" [ref=f1e28] [cursor=pointer]
+    - navigation "Mobile Navigation" [ref=f1e33]:
+      - button "Shop" [ref=f1e34]
+      - button "Gift Box 3D" [ref=f1e35]
+      - button "Offers" [ref=f1e36]
+      - button "Journal" [ref=f1e37]
+      - button "Bulk Gifts" [ref=f1e38]
+      - button "Artisan Map" [ref=f1e39]
+      - button "My Orders" [ref=f1e40]
+  - main [ref=f1e41]:
+    - generic [ref=f1e42]:
+      - generic [ref=f1e43]:
+        - generic [ref=f1e44]:
+          - generic [ref=f1e45]:
+            - generic [ref=f1e46]:
+              - paragraph [ref=f1e47]: Handcrafted in Jaipur · Kochi · Bengaluru · Udaipur
+              - heading [level=1] [ref=f1e48]:
+                - text: Thoughtful gifts
+                - generic [ref=f1e49]: made by hand
+                - text: ", delivered across India."
+              - paragraph [ref=f1e50]: Everlasting silk satin blooms, wheel-thrown stoneware, cotton crochet charms, and bespoke keepsake boxes—with transparent studio crafting times and exact arrival dates.
+              - generic [ref=f1e51]:
+                - link "Shop Collection" [ref=f1e52] [cursor=pointer]:
+                  - /url: "#catalog"
+                - button "Build 3D Gift Box" [ref=f1e55] [cursor=pointer]
+            - generic [ref=f1e59]:
+              - paragraph [ref=f1e60]: Check exact delivery date by 6-digit Indian PIN code
+              - search [ref=f1e62]:
+                - generic [ref=f1e63]: Delivery Pin Code
+                - textbox "Delivery Pin Code" [ref=f1e65]:
+                  - /placeholder: 6-digit PIN (e.g. 560001)
+                  - text: "560001"
+                - button "Check Date" [ref=f1e66] [cursor=pointer]
+          - generic [ref=f1e67]:
+            - img "Open lavender linen keepsake gift box filled with hand-folded satin roses, speckled stoneware mug, and soy candle" [ref=f1e68]
+            - generic [ref=f1e69]:
+              - paragraph [ref=f1e70]: Custom Lavender Keepsake Box · Satin Roses, Stoneware & Soy Wax
+              - generic [ref=f1e71]:
+                - paragraph [ref=f1e72]: Curated by you, packed safely by hand.
+                - button "View Saturday Deals →" [ref=f1e73] [cursor=pointer]
+        - generic [ref=f1e74]:
+          - generic [ref=f1e75]:
+            - paragraph [ref=f1e76]: 24,000+ Indian PIN Codes
+            - paragraph [ref=f1e77]: Air-shipped in drop-safe craft cartons
+          - generic [ref=f1e78]:
+            - paragraph [ref=f1e79]: Direct From 4 Indian Studios
+            - paragraph [ref=f1e80]: Small-batch makers, never warehouse stock
+          - generic [ref=f1e81]:
+            - paragraph [ref=f1e82]: Private Photo Printing
+            - paragraph [ref=f1e83]: Uploaded memories stay strictly confidential
+          - generic [ref=f1e84]:
+            - paragraph [ref=f1e85]: Flexible Indian Payments
+            - paragraph [ref=f1e86]: UPI, Cards, COD & 30/70 split on custom orders
+      - generic [ref=f1e87]:
+        - generic [ref=f1e88]:
+          - generic [ref=f1e89]:
+            - paragraph [ref=f1e90]: Studio Collection
+            - heading "Handmade gifts, ready to personalize" [level=2] [ref=f1e91]
+          - generic [ref=f1e92]:
+            - generic [ref=f1e93]:
+              - generic [ref=f1e94]: Search catalog
+              - searchbox "Search catalog" [ref=f1e95]
+            - generic [ref=f1e96]:
+              - button "All" [ref=f1e98] [cursor=pointer]
+              - button "Ready (1d)" [ref=f1e99] [cursor=pointer]
+              - button "Made to Order" [ref=f1e100] [cursor=pointer]
+        - generic [ref=f1e101]:
+          - button "All Gifts (20)" [ref=f1e102] [cursor=pointer]:
+            - text: All Gifts
+            - generic [ref=f1e103]: (20)
+          - button "Flowers & Bouquets (5)" [ref=f1e104] [cursor=pointer]:
+            - text: Flowers & Bouquets
+            - generic [ref=f1e105]: (5)
+          - button "Crochet & Charms (4)" [ref=f1e106] [cursor=pointer]:
+            - text: Crochet & Charms
+            - generic [ref=f1e107]: (4)
+          - button "Mugs & Candles (5)" [ref=f1e108] [cursor=pointer]:
+            - text: Mugs & Candles
+            - generic [ref=f1e109]: (5)
+          - button "Gift Boxes (3)" [ref=f1e110] [cursor=pointer]:
+            - text: Gift Boxes
+            - generic [ref=f1e111]: (3)
+          - button "Photo Frames (3)" [ref=f1e112] [cursor=pointer]:
+            - text: Photo Frames
+            - generic [ref=f1e113]: (3)
+        - generic [ref=f1e114]:
+          - article [ref=f1e115]:
+            - button "View details for Everlasting Satin Rose Bouquet" [ref=f1e116] [cursor=pointer]:
+              - img "Everlasting Satin Rose Bouquet" [ref=f1e117]
+            - generic [ref=f1e118]:
+              - generic [ref=f1e119]:
+                - generic [ref=f1e120]:
+                  - generic [ref=f1e121]: Bouquets
+                  - generic [aria-hidden] [ref=f1e122]: ·
+                  - generic [ref=f1e123]: Crafted in 4 days
+                - heading [level=3] [ref=f1e124]:
+                  - button "Everlasting Satin Rose Bouquet" [ref=f1e125] [cursor=pointer]
+                - paragraph [ref=f1e126]: Hand-folded lavender & dusty blush silk roses wrapped in matte pearl paper
+                - generic [ref=f1e127]:
+                  - generic [ref=f1e128]: "4.9"
+                  - generic [aria-hidden] [ref=f1e131]: ·
+                  - generic [ref=f1e132]: Jaipur Silk & Petal Atelier, Jaipur
+              - generic [ref=f1e133]:
+                - generic [ref=f1e134]: ₹1,2997-Stem Petite
+                - button "Personalize" [ref=f1e135] [cursor=pointer]
+          - article [ref=f1e136]:
+            - button "View details for Baby Blue & Ivory Satin Tulip Bouquet" [ref=f1e137] [cursor=pointer]:
+              - img "Baby Blue & Ivory Satin Tulip Bouquet" [ref=f1e138]
+            - generic [ref=f1e139]:
+              - generic [ref=f1e140]:
+                - generic [ref=f1e141]:
+                  - generic [ref=f1e142]: Bouquets
+                  - generic [aria-hidden] [ref=f1e143]: ·
+                  - generic [ref=f1e144]: Crafted in 4 days
+                - heading [level=3] [ref=f1e145]:
+                  - button "Baby Blue & Ivory Satin Tulip Bouquet" [ref=f1e146] [cursor=pointer]
+                - paragraph [ref=f1e147]: Soft pastel silk tulips bundled in crisp pearl paper with a dusty lilac bow
+                - generic [ref=f1e148]:
+                  - generic [ref=f1e149]: "4.9"
+                  - generic [aria-hidden] [ref=f1e152]: ·
+                  - generic [ref=f1e153]: Jaipur Silk & Petal Atelier, Jaipur
+              - generic [ref=f1e154]:
+                - generic [ref=f1e155]: ₹1,3999-Stem Classic
+                - button "Personalize" [ref=f1e156] [cursor=pointer]
+          - article [ref=f1e157]:
+            - button "View details for Dried Kashmiri Lavender & Wax-Seal Posy" [ref=f1e158] [cursor=pointer]:
+              - img "Dried Kashmiri Lavender & Wax-Seal Posy" [ref=f1e159]
+            - generic [ref=f1e160]:
+              - generic [ref=f1e161]:
+                - generic [ref=f1e162]:
+                  - generic [ref=f1e163]: Bouquets
+                  - generic [aria-hidden] [ref=f1e164]: ·
+                  - generic [ref=f1e165]: Ships in 1 day
+                - heading [level=3] [ref=f1e166]:
+                  - button "Dried Kashmiri Lavender & Wax-Seal Posy" [ref=f1e167] [cursor=pointer]
+                - paragraph [ref=f1e168]: Fragrant air-dried lavender & baby’s breath wrapped in deckle-edge cotton paper
+                - generic [ref=f1e169]:
+                  - generic [ref=f1e170]: "4.8"
+                  - generic [aria-hidden] [ref=f1e173]: ·
+                  - generic [ref=f1e174]: Sahyadri Botanical Collective, Pune
+              - generic [ref=f1e175]:
+                - generic [ref=f1e176]: ₹799Tabletop Posy
+                - button "Add to Bag" [ref=f1e177] [cursor=pointer]
+          - article [ref=f1e178]:
+            - button "View details for Petite Ribbon Rose Trio & Handwritten Card" [ref=f1e179] [cursor=pointer]:
+              - img "Petite Ribbon Rose Trio & Handwritten Card" [ref=f1e180]
+            - generic [ref=f1e181]:
+              - generic [ref=f1e182]:
+                - generic [ref=f1e183]:
+                  - generic [ref=f1e184]: Bouquets
+                  - generic [aria-hidden] [ref=f1e185]: ·
+                  - generic [ref=f1e186]: Crafted in 3 days
+                - heading [level=3] [ref=f1e187]:
+                  - button "Petite Ribbon Rose Trio & Handwritten Card" [ref=f1e188] [cursor=pointer]
+                - paragraph [ref=f1e189]: Three lavender & blush satin blooms paired with a gold-ink cotton note card
+                - generic [ref=f1e190]:
+                  - generic [ref=f1e191]: "4.9"
+                  - generic [aria-hidden] [ref=f1e194]: ·
+                  - generic [ref=f1e195]: Jaipur Silk & Petal Atelier, Jaipur
+              - generic [ref=f1e196]:
+                - generic [ref=f1e197]: ₹6493-Stem Keepsake
+                - button "Personalize" [ref=f1e198] [cursor=pointer]
+          - article [ref=f1e199]:
+            - button "View details for Heirloom Lavender & Eucalyptus Celebration Bunch" [ref=f1e200] [cursor=pointer]:
+              - img "Heirloom Lavender & Eucalyptus Celebration Bunch" [ref=f1e201]
+            - generic [ref=f1e202]:
+              - generic [ref=f1e203]:
+                - generic [ref=f1e204]:
+                  - generic [ref=f1e205]: Bouquets
+                  - generic [aria-hidden] [ref=f1e206]: ·
+                  - generic [ref=f1e207]: Crafted in 5 days
+                - heading [level=3] [ref=f1e208]:
+                  - button "Heirloom Lavender & Eucalyptus Celebration Bunch" [ref=f1e209] [cursor=pointer]
+                - paragraph [ref=f1e210]: Full celebration arrangement of ivory & lilac satin blooms with silver eucalyptus
+                - generic [ref=f1e211]:
+                  - generic [ref=f1e212]: "5.0"
+                  - generic [aria-hidden] [ref=f1e215]: ·
+                  - generic [ref=f1e216]: Sahyadri Botanical Collective, Pune
+              - generic [ref=f1e217]:
+                - generic [ref=f1e218]: ₹2,39918-Stem Celebration
+                - button "Personalize" [ref=f1e219] [cursor=pointer]
+          - article [ref=f1e220]:
+            - button "View details for Crochet Daisy Keychain" [ref=f1e221] [cursor=pointer]:
+              - img "Crochet Daisy Keychain" [ref=f1e222]
+            - generic [ref=f1e223]:
+              - generic [ref=f1e224]:
+                - generic [ref=f1e225]:
+                  - generic [ref=f1e226]: Crochet
+                  - generic [aria-hidden] [ref=f1e227]: ·
+                  - generic [ref=f1e228]: Crafted in 3 days
+                - heading [level=3] [ref=f1e229]:
+                  - button "Crochet Daisy Keychain" [ref=f1e230] [cursor=pointer]
+                - paragraph [ref=f1e231]: Combed cotton daisy bloom with laser-engraved birchwood name tag
+                - generic [ref=f1e232]:
+                  - generic [ref=f1e233]: "4.8"
+                  - generic [aria-hidden] [ref=f1e236]: ·
+                  - generic [ref=f1e237]: Kochi Cotton Craft Guild, Kochi
+              - generic [ref=f1e238]:
+                - generic [ref=f1e239]: ₹399Single Charm
+                - button "Personalize" [ref=f1e240] [cursor=pointer]
+          - article [ref=f1e241]:
+            - button "View details for Lilac Crochet Tulip Bag Charm" [ref=f1e242] [cursor=pointer]:
+              - img "Lilac Crochet Tulip Bag Charm" [ref=f1e243]
+            - generic [ref=f1e244]:
+              - generic [ref=f1e245]:
+                - generic [ref=f1e246]:
+                  - generic [ref=f1e247]: Crochet
+                  - generic [aria-hidden] [ref=f1e248]: ·
+                  - generic [ref=f1e249]: Crafted in 3 days
+                - heading [level=3] [ref=f1e250]:
+                  - button "Lilac Crochet Tulip Bag Charm" [ref=f1e251] [cursor=pointer]
+                - paragraph [ref=f1e252]: Plush hand-stitched lilac tulip bud with sage leaf & antique brass lobster clasp
+                - generic [ref=f1e253]:
+                  - generic [ref=f1e254]: "4.9"
+                  - generic [aria-hidden] [ref=f1e257]: ·
+                  - generic [ref=f1e258]: Kochi Cotton Craft Guild, Kochi
+              - generic [ref=f1e259]:
+                - generic [ref=f1e260]: ₹449Single Tulip Charm
+                - button "Personalize" [ref=f1e261] [cursor=pointer]
+          - article [ref=f1e262]:
+            - button "View details for Sunny Crochet Sunflower Keychain" [ref=f1e263] [cursor=pointer]:
+              - img "Sunny Crochet Sunflower Keychain" [ref=f1e264]
+            - generic [ref=f1e265]:
+              - generic [ref=f1e266]:
+                - generic [ref=f1e267]:
+                  - generic [ref=f1e268]: Crochet
+                  - generic [aria-hidden] [ref=f1e269]: ·
+                  - generic [ref=f1e270]: Ships in 1 day
+                - heading [level=3] [ref=f1e271]:
+                  - button "Sunny Crochet Sunflower Keychain" [ref=f1e272] [cursor=pointer]
+                - paragraph [ref=f1e273]: Golden-yellow cotton petals with woven brown center & antique brass clasp
+                - generic [ref=f1e274]:
+                  - generic [ref=f1e275]: "4.8"
+                  - generic [aria-hidden] [ref=f1e278]: ·
+                  - generic [ref=f1e279]: Kochi Cotton Craft Guild, Kochi
+              - generic [ref=f1e280]:
+                - generic [ref=f1e281]: ₹349Single Keychain
+                - button "Add to Bag" [ref=f1e282] [cursor=pointer]
+          - article [ref=f1e283]:
+            - button "View details for Hand-Stitched Daisy & Vine Bookmark" [ref=f1e284] [cursor=pointer]:
+              - img "Hand-Stitched Daisy & Vine Bookmark" [ref=f1e285]
+            - generic [ref=f1e286]:
+              - generic [ref=f1e287]:
+                - generic [ref=f1e288]:
+                  - generic [ref=f1e289]: Crochet
+                  - generic [aria-hidden] [ref=f1e290]: ·
+                  - generic [ref=f1e291]: Ships in 1 day
+                - heading [level=3] [ref=f1e292]:
+                  - button "Hand-Stitched Daisy & Vine Bookmark" [ref=f1e293] [cursor=pointer]
+                - paragraph [ref=f1e294]: Flat-pressed cotton crochet flower vine that rests gently between book pages
+                - generic [ref=f1e295]:
+                  - generic [ref=f1e296]: "4.9"
+                  - generic [aria-hidden] [ref=f1e299]: ·
+                  - generic [ref=f1e300]: Kochi Cotton Craft Guild, Kochi
+              - generic [ref=f1e301]:
+                - generic [ref=f1e302]: ₹279Single Bookmark
+                - button "Add to Bag" [ref=f1e303] [cursor=pointer]
+          - article [ref=f1e304]:
+            - button "View details for Speckled Lavender Stoneware Mug" [ref=f1e305] [cursor=pointer]:
+              - img "Speckled Lavender Stoneware Mug" [ref=f1e306]
+            - generic [ref=f1e307]:
+              - generic [ref=f1e308]:
+                - generic [ref=f1e309]:
+                  - generic [ref=f1e310]: Ceramics & Candles
+                  - generic [aria-hidden] [ref=f1e311]: ·
+                  - generic [ref=f1e312]: Ships in 1 day
+                - heading [level=3] [ref=f1e313]:
+                  - button "Speckled Lavender Stoneware Mug" [ref=f1e314] [cursor=pointer]
+                - paragraph [ref=f1e315]: Wheel-thrown 320ml ceramic cup with satin lilac glaze
+                - generic [ref=f1e316]:
+                  - generic [ref=f1e317]: "4.9"
+                  - generic [aria-hidden] [ref=f1e320]: ·
+                  - generic [ref=f1e321]: Indiranagar Studio Kiln, Bengaluru
+              - generic [ref=f1e322]:
+                - generic [ref=f1e323]: ₹649320ml Standard
+                - button "Add to Bag" [ref=f1e324] [cursor=pointer]
+          - article [ref=f1e325]:
+            - button "View details for Lavender & Vanilla Soy Candle" [ref=f1e326] [cursor=pointer]:
+              - img "Lavender & Vanilla Soy Candle" [ref=f1e327]
+            - generic [ref=f1e328]:
+              - generic [ref=f1e329]:
+                - generic [ref=f1e330]:
+                  - generic [ref=f1e331]: Ceramics & Candles
+                  - generic [aria-hidden] [ref=f1e332]: ·
+                  - generic [ref=f1e333]: Ships in 1 day
+                - heading [level=3] [ref=f1e334]:
+                  - button "Lavender & Vanilla Soy Candle" [ref=f1e335] [cursor=pointer]
+                - paragraph [ref=f1e336]: Hand-poured frosted glass jar with crackling cedarwood wick
+                - generic [ref=f1e337]:
+                  - generic [ref=f1e338]: "4.9"
+                  - generic [aria-hidden] [ref=f1e341]: ·
+                  - generic [ref=f1e342]: Indiranagar Studio Kiln, Bengaluru
+              - generic [ref=f1e343]:
+                - generic [ref=f1e344]: ₹549180g (40 hr burn)
+                - button "Add to Bag" [ref=f1e345] [cursor=pointer]
+          - article [ref=f1e346]:
+            - button "View details for Pressed Lavender Wax Sachet" [ref=f1e347] [cursor=pointer]:
+              - img "Pressed Lavender Wax Sachet" [ref=f1e348]
+            - generic [ref=f1e349]:
+              - generic [ref=f1e350]:
+                - generic [ref=f1e351]:
+                  - generic [ref=f1e352]: Ceramics & Candles
+                  - generic [aria-hidden] [ref=f1e353]: ·
+                  - generic [ref=f1e354]: Ships in 1 day
+                - heading [level=3] [ref=f1e355]:
+                  - button "Pressed Lavender Wax Sachet" [ref=f1e356] [cursor=pointer]
+                - paragraph [ref=f1e357]: Natural beeswax & soy wardrobe tablet inlaid with dried eucalyptus
+                - generic [ref=f1e358]:
+                  - generic [ref=f1e359]: "4.7"
+                  - generic [aria-hidden] [ref=f1e362]: ·
+                  - generic [ref=f1e363]: Indiranagar Studio Kiln, Bengaluru
+              - generic [ref=f1e364]:
+                - generic [ref=f1e365]: ₹299Single Tablet
+                - button "Add to Bag" [ref=f1e366] [cursor=pointer]
+          - article [ref=f1e367]:
+            - button "View details for Speckled Blue Chai Cup Duo & Mango Wood Tray" [ref=f1e368] [cursor=pointer]:
+              - img "Speckled Blue Chai Cup Duo & Mango Wood Tray" [ref=f1e369]
+            - generic [ref=f1e370]:
+              - generic [ref=f1e371]:
+                - generic [ref=f1e372]:
+                  - generic [ref=f1e373]: Ceramics & Candles
+                  - generic [aria-hidden] [ref=f1e374]: ·
+                  - generic [ref=f1e375]: Ships in 1 day
+                - heading [level=3] [ref=f1e376]:
+                  - button "Speckled Blue Chai Cup Duo & Mango Wood Tray" [ref=f1e377] [cursor=pointer]
+                - paragraph [ref=f1e378]: Pair of wheel-thrown ceramic chai cups with hand-carved floral wood tray
+                - generic [ref=f1e379]:
+                  - generic [ref=f1e380]: "4.9"
+                  - generic [aria-hidden] [ref=f1e383]: ·
+                  - generic [ref=f1e384]: Indiranagar Studio Kiln, Bengaluru
+              - generic [ref=f1e385]:
+                - generic [ref=f1e386]: ₹1,1992 Cups + Wood Tray
+                - button "Add to Bag" [ref=f1e387] [cursor=pointer]
+          - article [ref=f1e388]:
+            - button "View details for Cozy Evening Mug & Botanical Candle Duo" [ref=f1e389] [cursor=pointer]:
+              - img "Cozy Evening Mug & Botanical Candle Duo" [ref=f1e390]
+            - generic [ref=f1e391]:
+              - generic [ref=f1e392]:
+                - generic [ref=f1e393]:
+                  - generic [ref=f1e394]: Ceramics & Candles
+                  - generic [aria-hidden] [ref=f1e395]: ·
+                  - generic [ref=f1e396]: Ships in 1 day
+                - heading [level=3] [ref=f1e397]:
+                  - button "Cozy Evening Mug & Botanical Candle Duo" [ref=f1e398] [cursor=pointer]
+                - paragraph [ref=f1e399]: Matching ceramic cup and cardamom-lavender soy candle boxed for effortless gifting
+                - generic [ref=f1e400]:
+                  - generic [ref=f1e401]: "4.9"
+                  - generic [aria-hidden] [ref=f1e404]: ·
+                  - generic [ref=f1e405]: Indiranagar Studio Kiln, Bengaluru
+              - generic [ref=f1e406]:
+                - generic [ref=f1e407]: ₹1,0991 Mug + 180g Candle
+                - button "Add to Bag" [ref=f1e408] [cursor=pointer]
+          - article [ref=f1e409]:
+            - button "View details for Bespoke Photo Birthday Hamper" [ref=f1e410] [cursor=pointer]:
+              - img "Bespoke Photo Birthday Hamper" [ref=f1e411]
+            - generic [ref=f1e412]:
+              - generic [ref=f1e413]:
+                - generic [ref=f1e414]:
+                  - generic [ref=f1e415]: Hampers
+                  - generic [aria-hidden] [ref=f1e416]: ·
+                  - generic [ref=f1e417]: Crafted in 5 days
+                - heading [level=3] [ref=f1e418]:
+                  - button "Bespoke Photo Birthday Hamper" [ref=f1e419] [cursor=pointer]
+                - paragraph [ref=f1e420]: Brushed brass frame with your uploaded memory, wax tablet & handwritten card
+                - generic [ref=f1e421]:
+                  - generic [ref=f1e422]: "5.0"
+                  - generic [aria-hidden] [ref=f1e425]: ·
+                  - generic [ref=f1e426]: Jaipur Silk & Petal Atelier, Jaipur
+              - generic [ref=f1e427]:
+                - generic [ref=f1e428]: ₹1,999Classic Box
+                - button "Personalize" [ref=f1e429] [cursor=pointer]
+          - article [ref=f1e430]:
+            - button "View details for Amber Brass Candle & Masala Chai Gift Box" [ref=f1e431] [cursor=pointer]:
+              - img "Amber Brass Candle & Masala Chai Gift Box" [ref=f1e432]
+            - generic [ref=f1e433]:
+              - generic [ref=f1e434]:
+                - generic [ref=f1e435]:
+                  - generic [ref=f1e436]: Hampers
+                  - generic [aria-hidden] [ref=f1e437]: ·
+                  - generic [ref=f1e438]: Crafted in 4 days
+                - heading [level=3] [ref=f1e439]:
+                  - button "Amber Brass Candle & Masala Chai Gift Box" [ref=f1e440] [cursor=pointer]
+                - paragraph [ref=f1e441]: Blush-lavender keepsake box with hammered brass candle, spiced chai tin & posy
+                - generic [ref=f1e442]:
+                  - generic [ref=f1e443]: "4.9"
+                  - generic [aria-hidden] [ref=f1e446]: ·
+                  - generic [ref=f1e447]: Sahyadri Botanical Collective, Pune
+              - generic [ref=f1e448]:
+                - generic [ref=f1e449]: ₹2,2994-Piece Festive Box
+                - button "Personalize" [ref=f1e450] [cursor=pointer]
+          - article [ref=f1e451]:
+            - button "View details for Shubh Vivah Keepsake Return Gift Box" [ref=f1e452] [cursor=pointer]:
+              - img "Shubh Vivah Keepsake Return Gift Box" [ref=f1e453]
+            - generic [ref=f1e454]:
+              - generic [ref=f1e455]:
+                - generic [ref=f1e456]:
+                  - generic [ref=f1e457]: Hampers
+                  - generic [aria-hidden] [ref=f1e458]: ·
+                  - generic [ref=f1e459]: Crafted in 4 days
+                - heading [level=3] [ref=f1e460]:
+                  - button "Shubh Vivah Keepsake Return Gift Box" [ref=f1e461] [cursor=pointer]
+                - paragraph [ref=f1e462]: Raw silk gift box with hammered brass votive, botanical wax sachet & cotton card
+                - generic [ref=f1e463]:
+                  - generic [ref=f1e464]: "5.0"
+                  - generic [aria-hidden] [ref=f1e467]: ·
+                  - generic [ref=f1e468]: Jaipur Silk & Petal Atelier, Jaipur
+              - generic [ref=f1e469]:
+                - generic [ref=f1e470]: ₹1,499Single Sample Box
+                - button "Personalize" [ref=f1e471] [cursor=pointer]
+          - article [ref=f1e472]:
+            - button "View details for Brushed Brass Keepsake Frame" [ref=f1e473] [cursor=pointer]:
+              - img "Brushed Brass Keepsake Frame" [ref=f1e474]
+            - generic [ref=f1e475]:
+              - generic [ref=f1e476]:
+                - generic [ref=f1e477]:
+                  - generic [ref=f1e478]: Keepsakes
+                  - generic [aria-hidden] [ref=f1e479]: ·
+                  - generic [ref=f1e480]: Crafted in 4 days
+                - heading [level=3] [ref=f1e481]:
+                  - button "Brushed Brass Keepsake Frame" [ref=f1e482] [cursor=pointer]
+                - paragraph [ref=f1e483]: Hand-soldered brass portrait frame with custom photo print insert
+                - generic [ref=f1e484]:
+                  - generic [ref=f1e485]: "4.8"
+                  - generic [aria-hidden] [ref=f1e488]: ·
+                  - generic [ref=f1e489]: Udaipur Brass & Paper House, Udaipur
+              - generic [ref=f1e490]:
+                - generic [ref=f1e491]: ₹8994x6 Tabletop
+                - button "Personalize" [ref=f1e492] [cursor=pointer]
+          - article [ref=f1e493]:
+            - button "View details for Pressed Lavender Floating Glass Frame" [ref=f1e494] [cursor=pointer]:
+              - img "Pressed Lavender Floating Glass Frame" [ref=f1e495]
+            - generic [ref=f1e496]:
+              - generic [ref=f1e497]:
+                - generic [ref=f1e498]:
+                  - generic [ref=f1e499]: Keepsakes
+                  - generic [aria-hidden] [ref=f1e500]: ·
+                  - generic [ref=f1e501]: Crafted in 4 days
+                - heading [level=3] [ref=f1e502]:
+                  - button "Pressed Lavender Floating Glass Frame" [ref=f1e503] [cursor=pointer]
+                - paragraph [ref=f1e504]: Antique brass double-glass easel inlaid with real pressed lavender blossoms
+                - generic [ref=f1e505]:
+                  - generic [ref=f1e506]: "5.0"
+                  - generic [aria-hidden] [ref=f1e509]: ·
+                  - generic [ref=f1e510]: Udaipur Brass & Paper House, Udaipur
+              - generic [ref=f1e511]:
+                - generic [ref=f1e512]: ₹1,2995x7 Portrait Stand
+                - button "Personalize" [ref=f1e513] [cursor=pointer]
+          - article [ref=f1e514]:
+            - button "View details for Heirloom Couple Anniversary Photo Frame" [ref=f1e515] [cursor=pointer]:
+              - img "Heirloom Couple Anniversary Photo Frame" [ref=f1e516]
+            - generic [ref=f1e517]:
+              - generic [ref=f1e518]:
+                - generic [ref=f1e519]:
+                  - generic [ref=f1e520]: Keepsakes
+                  - generic [aria-hidden] [ref=f1e521]: ·
+                  - generic [ref=f1e522]: Crafted in 5 days
+                - heading [level=3] [ref=f1e523]:
+                  - button "Heirloom Couple Anniversary Photo Frame" [ref=f1e524] [cursor=pointer]
+                - paragraph [ref=f1e525]: Antique brass portrait frame with deckle cotton mat & wax-sealed keepsake envelope
+                - generic [ref=f1e526]:
+                  - generic [ref=f1e527]: "4.9"
+                  - generic [aria-hidden] [ref=f1e530]: ·
+                  - generic [ref=f1e531]: Udaipur Brass & Paper House, Udaipur
+              - generic [ref=f1e532]:
+                - generic [ref=f1e533]: ₹1,3995x7 Framed Print
+                - button "Personalize" [ref=f1e534] [cursor=pointer]
+      - generic [ref=f1e554]:
+        - generic [ref=f1e555]:
+          - generic [ref=f1e556]:
+            - paragraph [ref=f1e557]: Maker Provenance
+            - heading "Crafted in small Indian workshops, never mass-imported" [level=2] [ref=f1e558]
+          - generic [ref=f1e559]:
+            - button "Explore Artisan Map" [ref=f1e560] [cursor=pointer]
+            - button "Ask Gift Concierge" [ref=f1e564] [cursor=pointer]
+        - generic [ref=f1e567]:
+          - generic [ref=f1e568]:
+            - generic [ref=f1e569]:
+              - paragraph [ref=f1e570]: 01. Jaipur, Rajasthan
+              - heading "Jaipur Silk & Petal Atelier" [level=3] [ref=f1e571]
+              - paragraph [ref=f1e572]: Hand-rolled satin florals, brass framing & cotton paper calligraphy
+            - paragraph [ref=f1e573]: Kavita Rathore & 9 women artisans · Est. 2018
+          - generic [ref=f1e574]:
+            - generic [ref=f1e575]:
+              - paragraph [ref=f1e576]: 02. Kochi, Kerala
+              - heading "Kochi Cotton Craft Guild" [level=3] [ref=f1e577]
+              - paragraph [ref=f1e578]: Mercerized cotton crochet & birchwood laser-engraved charms
+            - paragraph [ref=f1e579]: Lakshmi Menon & coastal crochet collective · Est. 2020
+          - generic [ref=f1e580]:
+            - generic [ref=f1e581]:
+              - paragraph [ref=f1e582]: 03. Bengaluru, Karnataka
+              - heading "Indiranagar Studio Kiln" [level=3] [ref=f1e583]
+              - paragraph [ref=f1e584]: 1240°C wheel-thrown stoneware & pure soy botanical candles
+            - paragraph [ref=f1e585]: Rohan Kulkarni, Ceramicist & Chandlery · Est. 2019
+          - generic [ref=f1e586]:
+            - generic [ref=f1e587]:
+              - paragraph [ref=f1e588]: 04. Udaipur, Rajasthan
+              - heading "Udaipur Brass & Paper House" [level=3] [ref=f1e589]
+              - paragraph [ref=f1e590]: Hand-soldered brass photo frames, pressed florals & deckle cotton mats
+            - paragraph [ref=f1e591]: Meera & Devendra Soni, 3rd-gen frame makers · Est. 2016
+      - generic [ref=f1e592]:
+        - generic [ref=f1e593]:
+          - generic [ref=f1e594]:
+            - generic [ref=f1e595]:
+              - paragraph [ref=f1e596]: Verified Deliveries
+              - heading "Notes from Indian families" [level=2] [ref=f1e597]
+            - paragraph [ref=f1e598]: 4.9 average rating across 1,400+ shipped orders
+          - generic [ref=f1e599]:
+            - blockquote [ref=f1e600]:
+              - paragraph [ref=f1e613]: “Entering my PIN code gave me the exact date the satin roses would reach my sister in Pune. They arrived uncrushed and still look fresh on her desk months later.”
+              - generic [ref=f1e614]:
+                - strong [ref=f1e615]: Meena Sharma
+                - text: · Pune · Satin Rose Bouquet
+            - blockquote [ref=f1e616]:
+              - paragraph [ref=f1e629]: “I ordered two Crochet Daisy Keychains—one engraved for my daughter and one for my niece. Both arrived in muslin pouches with crisp wooden tags.”
+              - generic [ref=f1e630]:
+                - strong [ref=f1e631]: Rahul Verma
+                - text: · Lucknow · 2 Custom Keychains
+            - blockquote [ref=f1e632]:
+              - paragraph [ref=f1e645]: “Previewing how the mug, candle, and flowers fit inside the 3D lavender box made picking a Mother’s Day gift effortless. My mother still keeps the box on her dresser.”
+              - generic [ref=f1e646]:
+                - strong [ref=f1e647]: Kavya Iyer
+                - text: · Chennai · Custom 3D Gift Box
+        - generic [ref=f1e648]:
+          - generic [ref=f1e649]:
+            - paragraph [ref=f1e650]: Weddings & Corporate Events
+            - heading "Ordering 25 to 500+ return gifts or festive office hampers?" [level=2] [ref=f1e651]
+            - paragraph [ref=f1e652]: Request tiered studio pricing, custom monogram ribbons, GST invoicing, and single-venue or multi-address pan-India dispatch.
+          - button "Request Bulk Quote" [ref=f1e653] [cursor=pointer]
+  - contentinfo [ref=f1e656]:
+    - generic [ref=f1e657]:
+      - generic [ref=f1e658]:
+        - paragraph [ref=f1e659]: Handicraft
+        - paragraph [ref=f1e660]: Made with love by Indian artists · GPay, PhonePe, Paytm, Cards & Razorpay · Your photos stay private
+      - generic [ref=f1e661]:
+        - button "My Orders & Studio Account" [ref=f1e662] [cursor=pointer]
+        - button "3D Gift Box Maker" [ref=f1e663] [cursor=pointer]
+        - button "Journal (10 Posts)" [ref=f1e664] [cursor=pointer]
+        - button "Artisan Map" [ref=f1e665] [cursor=pointer]
+        - button "Technical Docs" [ref=f1e666] [cursor=pointer]
+        - generic [ref=f1e667]: © 2026 Handicraft India
+  - button "Open Handicraft Gift Concierge Chat" [ref=f1e668] [cursor=pointer]

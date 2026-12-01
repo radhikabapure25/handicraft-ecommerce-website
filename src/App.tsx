@@ -1,0 +1,597 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { Moon, ShoppingBag, Sun, UserCircle2, X } from "lucide-react";
+import { INITIAL_CATALOG } from "./domain/catalog";
+import { computeCompositeCartKey } from "./domain/commerce";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { BoutiqueStorefront } from "./components/BoutiqueStorefront";
+import { ProductDetailModal } from "./components/ProductDetailModal";
+import { GiftBox3DStudio } from "./components/GiftBox3DStudio";
+import { CartDrawer } from "./components/CartDrawer";
+import { OfferLandingPage } from "./components/OfferLandingPage";
+import { CorporateGiftingPage } from "./components/CorporateGiftingPage";
+import { ArtisanMapView } from "./components/ArtisanMapView";
+import { MultiRoleWorkspace } from "./components/MultiRoleWorkspace";
+import { GeminiConciergeDrawer } from "./components/GeminiConciergeDrawer";
+import { AuthModal } from "./components/AuthModal";
+import { BlogPage } from "./components/BlogPage";
+import { DocumentationPage } from "./components/DocumentationPage";
+import { NotificationCenter } from "./components/NotificationCenter";
+import { ScrollProgressThread } from "./components/HandDrawnArt";
+import { evaluateSaturdayOffer } from "./domain/saturdayOffers";
+import type {
+  CartLineItem,
+  PinCodeServiceability,
+  Product,
+} from "./domain/types";
+
+type ActiveRoute =
+  | "boutique"
+  | "studio"
+  | "offer"
+  | "blog"
+  | "docs"
+  | "corporate"
+  | "maps"
+  | "workspace";
+
+function HandicraftAppShell() {
+  const { isAuthenticated, profile, sellerProducts, openAuthModal } = useAuth();
+  const [route, setRoute] = useState<ActiveRoute>("boutique");
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  // Always land at the top of the page when switching routes
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [route]);
+
+  // Dark mode state persisted in localStorage (vignette removed per user request)
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("handicraft_dark_mode") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    try {
+      window.localStorage.setItem("handicraft_dark_mode", String(darkMode));
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  }, [darkMode]);
+
+  // Listen for Google Maps Platform Case A demo quota events across the app
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener("gmp-quota-exceeded", onQuotaExceeded);
+    return () =>
+      window.removeEventListener("gmp-quota-exceeded", onQuotaExceeded);
+  }, []);
+
+  const [pincode, setPincode] = useState("560001");
+  const [pinInfo, setPinInfo] = useState<PinCodeServiceability | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [conciergeOpen, setConciergeOpen] = useState(false);
+  const [cartItems, setCartItems] = useState<CartLineItem[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("handicraft_cart_v1");
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? (parsed as CartLineItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const compact = cartItems.map((item) => ({
+        ...item,
+        customizationPayload: {
+          ...item.customizationPayload,
+          uploadedPhotoDataUrl: undefined,
+        },
+      }));
+      window.localStorage.setItem(
+        "handicraft_cart_v1",
+        JSON.stringify(compact),
+      );
+    } catch {
+      // Ignore storage quota errors in restricted contexts
+    }
+  }, [cartItems]);
+
+  const [previewSaturday, setPreviewSaturday] = useState(false);
+  const [clockTick, setClockTick] = useState(() => Date.now());
+
+  // Tick every 30s to keep IST Saturday offer countdown fresh without unnecessary renders
+  useEffect(() => {
+    const id = window.setInterval(() => setClockTick(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const saturdayOffer = useMemo(
+    () => evaluateSaturdayOffer(new Date(clockTick), previewSaturday),
+    [clockTick, previewSaturday],
+  );
+
+  const handleOpenProductBySlug = (slug: string) => {
+    const match = allProducts.find((p) => p.slug === slug);
+    setRoute("boutique");
+    if (match) setSelectedProduct(match);
+  };
+
+  // Combine curated catalog + live Firestore seller-published SKUs
+  const allProducts = useMemo(() => {
+    const existingIds = new Set(INITIAL_CATALOG.map((p) => p.id));
+    const merged = [...INITIAL_CATALOG];
+    for (const sp of sellerProducts) {
+      if (!existingIds.has(sp.id)) merged.unshift(sp);
+    }
+    return merged;
+  }, [sellerProducts]);
+
+  // Pre-fetch default Bengaluru pin code ETA on initial load
+  useEffect(() => {
+    fetch("/api/logistics/serviceability?pincode=560001&weightGrams=500")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && data.serviceable) setPinInfo(data as PinCodeServiceability);
+      })
+      .catch(() => {
+        // User can manually check any pin code
+      });
+  }, []);
+
+  const totalBagCount = useMemo(
+    () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
+    [cartItems],
+  );
+
+  const upsertCartItems = (incoming: CartLineItem[]) => {
+    setCartItems((prev) => {
+      const next = [...prev];
+      for (const item of incoming) {
+        const idx = next.findIndex((x) => x.compositeKey === item.compositeKey);
+        if (idx >= 0) {
+          next[idx] = {
+            ...next[idx],
+            quantity: next[idx].quantity + item.quantity,
+          };
+        } else {
+          next.push(item);
+        }
+      }
+      return next;
+    });
+    setCartOpen(true);
+  };
+
+  const handleQuickAdd = (product: Product) => {
+    const variant = product.variants[0];
+    const compositeKey = computeCompositeCartKey(
+      product.id,
+      variant.id,
+      {},
+      null,
+    );
+    upsertCartItems([
+      {
+        compositeKey,
+        productId: product.id,
+        variantId: variant.id,
+        variantLabel: variant.label,
+        title: product.title,
+        imageUrl: product.imageUrl,
+        sellerId: product.sellerId,
+        sellerName: product.sellerName,
+        unitPriceInr: variant.priceInr,
+        weightGrams: variant.weightGrams,
+        quantity: 1,
+        fulfillmentType: product.fulfillmentType,
+        craftingLeadDays: product.craftingLeadDays,
+        isCustomizable: product.isCustomizable,
+        giftBoxGroupId: null,
+        customizationPayload: {},
+      },
+    ]);
+  };
+
+  const handleUpdateQty = (compositeKey: string, delta: number) => {
+    setCartItems((prev) =>
+      prev
+        .map((item) =>
+          item.compositeKey === compositeKey
+            ? { ...item, quantity: item.quantity + delta }
+            : item,
+        )
+        .filter((item) => item.quantity > 0),
+    );
+  };
+
+  const handleRemoveItem = (compositeKey: string) => {
+    setCartItems((prev) =>
+      prev.filter((item) => item.compositeKey !== compositeKey),
+    );
+  };
+
+  const cartSummary = useMemo(() => {
+    if (cartItems.length === 0) return "Cart is empty.";
+    return cartItems
+      .map((i) => `${i.title} x${i.quantity} (₹${i.unitPriceInr})`)
+      .join(", ");
+  }, [cartItems]);
+
+  const bouquetProduct =
+    allProducts.find((p) => p.slug === "satin-rose-bouquet") ?? allProducts[0];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FBF9FD] dark:bg-[#100D18] text-[#211B2E] dark:text-[#F5F1FC] transition-colors duration-300">
+      {/* Hair-thin scroll progress ribbon */}
+      <ScrollProgressThread />
+
+      {/* Google Maps Platform Case A Demo Quota Banner */}
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{" "}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{" "}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
+      {/* Slim Dismissible Announcement Bar (<= 36px) */}
+      {!bannerDismissed && (
+        <div className="bg-[#211B2E] dark:bg-[#181226] text-white text-xs px-4 sm:px-6 h-9 flex items-center justify-between gap-3 border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => setRoute("offer")}
+            className="truncate text-left hover:underline cursor-pointer"
+          >
+            {saturdayOffer.isSaturdayLive
+              ? `Saturday Offer LIVE: Automatic 15% OFF (${saturdayOffer.activeOffer.promoCode}) · Free shipping above ₹1,499`
+              : `Free shipping across India above ₹1,499 · Automated Saturday 15% OFF (${saturdayOffer.countdown.label})`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setBannerDismissed(true)}
+            aria-label="Dismiss announcement bar"
+            className="text-white/70 hover:text-white shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Clean Single-Row 3-Zone Header (5 Shopper Links — Technical Docs in Footer & Admin) */}
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#151022]/95 border-b border-[#E5DEF0] dark:border-[#2E2642] transition-colors duration-300">
+        <div className="max-w-7xl mx-auto px-2 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
+          {/* Zone 1: Single-line Wordmark */}
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              setRoute("boutique");
+            }}
+            className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#211B2E] dark:text-[#F6F2FD] whitespace-nowrap shrink-0"
+          >
+            Handicraft
+          </a>
+
+          {/* Zone 2: 5 Concise Single-Line Shopper Nav Links */}
+          <nav
+            aria-label="Primary Navigation"
+            className="hidden md:flex items-center gap-6 lg:gap-7 text-sm font-medium text-[#5A5268] dark:text-[#C7BDD9]"
+          >
+            {(
+              [
+                { id: "boutique", label: "Shop" },
+                { id: "studio", label: "Gift Box 3D" },
+                { id: "offer", label: "Offers" },
+                { id: "blog", label: "Journal" },
+                { id: "corporate", label: "Bulk Gifts" },
+              ] as const
+            ).map((nav) => (
+              <button
+                key={nav.id}
+                type="button"
+                onClick={() => setRoute(nav.id)}
+                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  route === nav.id
+                    ? "border-[#5E43A6] dark:border-[#B89FF6] text-[#211B2E] dark:text-white"
+                    : "border-transparent hover:text-[#211B2E] dark:hover:text-white"
+                }`}
+              >
+                {nav.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: Notifications + Dark Mode + Multi-Option Login + Bag */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <NotificationCenter
+              products={allProducts}
+              saturdayOffer={saturdayOffer}
+              onInspectProductSlug={handleOpenProductBySlug}
+              onOpenOffers={() => setRoute("offer")}
+            />
+            <button
+              type="button"
+              onClick={() => setDarkMode((v) => !v)}
+              aria-label={
+                darkMode ? "Switch to light mode" : "Switch to dark mode"
+              }
+              title={darkMode ? "Light mode" : "Dark mode"}
+              className="p-2 rounded-lg border border-[#E5DEF0] dark:border-[#32294A] bg-white dark:bg-[#1E182E] text-[#211B2E] dark:text-[#F5F1FC] hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242] transition-colors cursor-pointer shrink-0"
+            >
+              {darkMode ? (
+                <Sun className="w-4 h-4 text-amber-300" />
+              ) : (
+                <Moon className="w-4 h-4 text-[#5E43A6]" />
+              )}
+            </button>
+
+            {isAuthenticated ? (
+              <button
+                type="button"
+                onClick={() => setRoute("workspace")}
+                aria-label="Open My Account and Orders"
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  route === "workspace"
+                    ? "bg-[#F3EFFA] dark:bg-[#2B2242] border-[#5E43A6] dark:border-[#B89FF6] text-[#211B2E] dark:text-white"
+                    : "bg-white dark:bg-[#1E182E] border-[#E5DEF0] dark:border-[#32294A] text-[#211B2E] dark:text-[#F5F1FC] hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]"
+                }`}
+              >
+                <UserCircle2 className="w-4 h-4 text-[#5E43A6] dark:text-[#B89FF6]" />
+                <span className="hidden lg:inline">
+                  {profile?.displayName?.split(" ")[0] || "My Account"}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={openAuthModal}
+                aria-label="Login with Google, Password, OTP, or GitHub"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-[#E5DEF0] dark:border-[#3A3054] bg-white dark:bg-[#1E182E] text-[#211B2E] dark:text-[#F5F1FC] hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <UserCircle2 className="w-4 h-4 text-[#5E43A6] dark:text-[#B89FF6]" />
+                <span className="hidden lg:inline">Sign In</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-semibold bg-[#5E43A6] text-white rounded-lg hover:bg-[#4B338C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span className="hidden lg:inline">Bag ({totalBagCount})</span>
+              <span className="lg:hidden min-w-4 text-[10px] tabular-nums text-center">
+                {totalBagCount}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Compact Nav Row */}
+        <nav
+          aria-label="Mobile Navigation"
+          className="md:hidden flex items-center gap-4 px-4 pb-2.5 overflow-x-auto text-xs font-medium text-[#5A5268] dark:text-[#C7BDD9]"
+        >
+          {(
+            [
+              { id: "boutique", label: "Shop" },
+              { id: "studio", label: "Gift Box 3D" },
+              { id: "offer", label: "Offers" },
+              { id: "blog", label: "Journal" },
+              { id: "corporate", label: "Bulk Gifts" },
+              { id: "maps", label: "Artisan Map" },
+              { id: "workspace", label: "My Orders" },
+            ] as const
+          ).map((nav) => (
+            <button
+              key={nav.id}
+              type="button"
+              onClick={() => setRoute(nav.id)}
+              className={`whitespace-nowrap shrink-0 pb-1 border-b-2 ${
+                route === nav.id
+                  ? "border-[#5E43A6] dark:border-[#B89FF6] text-[#211B2E] dark:text-white"
+                  : "border-transparent"
+              }`}
+            >
+              {nav.label}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1">
+        {route === "boutique" && (
+          <BoutiqueStorefront
+            products={allProducts}
+            pincode={pincode}
+            pinInfo={pinInfo}
+            onPincodeChecked={(pin, info) => {
+              setPincode(pin);
+              setPinInfo(info);
+            }}
+            onSelectProduct={(product) => setSelectedProduct(product)}
+            onQuickAdd={handleQuickAdd}
+            onOpenGiftBoxStudio={() => setRoute("studio")}
+            onOpenOfferPage={() => setRoute("offer")}
+            onOpenCorporatePage={() => setRoute("corporate")}
+            onOpenArtisanMap={() => setRoute("maps")}
+            onOpenConcierge={() => setConciergeOpen(true)}
+          />
+        )}
+
+        {route === "studio" && (
+          <GiftBox3DStudio
+            products={allProducts}
+            onAddGiftBoxToCart={(boxItems) => upsertCartItems(boxItems)}
+          />
+        )}
+
+        {route === "offer" && (
+          <OfferLandingPage
+            bouquetProduct={bouquetProduct}
+            saturdayOffer={saturdayOffer}
+            previewSaturday={previewSaturday}
+            onTogglePreviewSaturday={() => setPreviewSaturday((v) => !v)}
+            onAddOfferToCart={(item) => upsertCartItems([item])}
+            onBackToBoutique={() => setRoute("boutique")}
+          />
+        )}
+
+        {route === "blog" && (
+          <BlogPage
+            onOpenProductBySlug={handleOpenProductBySlug}
+            onOpenOffers={() => setRoute("offer")}
+          />
+        )}
+
+        {route === "docs" && (
+          <DocumentationPage
+            onOpenWorkspace={() => setRoute("workspace")}
+            onOpenBlog={() => setRoute("blog")}
+            onOpenOffers={() => setRoute("offer")}
+          />
+        )}
+
+        {route === "corporate" && <CorporateGiftingPage />}
+
+        {route === "maps" && <ArtisanMapView />}
+
+        {route === "workspace" && (
+          <MultiRoleWorkspace
+            catalogCount={allProducts.filter((p) => p.active).length}
+            onOpenDocs={() => setRoute("docs")}
+          />
+        )}
+      </main>
+
+      {/* Quiet Editorial Footer (hidden on full-bleed 3D Studio route) */}
+      {route !== "studio" && (
+        <footer className="bg-white dark:bg-[#151022] border-t border-[#E5DEF0] dark:border-[#2E2642] pt-10 pb-20 sm:pb-12 px-6 transition-colors duration-300">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 text-xs text-[#5A5268] dark:text-[#BFB5D4]">
+            <div>
+              <p className="font-display text-lg font-semibold text-[#211B2E] dark:text-[#F6F2FD]">
+                Handicraft
+              </p>
+              <p className="mt-1">
+                Made with love by Indian artists · GPay, PhonePe, Paytm, Cards
+                &amp; Razorpay · Your photos stay private
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-5">
+              <button
+                type="button"
+                onClick={() => setRoute("workspace")}
+                className="hover:text-[#5E43A6] dark:hover:text-[#C4AEFA] cursor-pointer"
+              >
+                My Orders &amp; Studio Account
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoute("studio")}
+                className="hover:text-[#5E43A6] dark:hover:text-[#C4AEFA] cursor-pointer"
+              >
+                3D Gift Box Maker
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoute("blog")}
+                className="hover:text-[#5E43A6] dark:hover:text-[#C4AEFA] cursor-pointer"
+              >
+                Journal (10 Posts)
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoute("maps")}
+                className="hover:text-[#5E43A6] dark:hover:text-[#C4AEFA] cursor-pointer"
+              >
+                Artisan Map
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoute("docs")}
+                className="hover:text-[#5E43A6] dark:hover:text-[#C4AEFA] cursor-pointer"
+              >
+                Technical Docs
+              </button>
+              <span>© {new Date().getFullYear()} Handicraft India</span>
+            </div>
+          </div>
+        </footer>
+      )}
+
+      {/* Modals & Drawers */}
+      <AuthModal />
+
+      <ProductDetailModal
+        key={selectedProduct?.id ?? "closed"}
+        product={selectedProduct}
+        pincode={pincode}
+        pinInfo={pinInfo}
+        onPincodeChecked={(pin, info) => {
+          setPincode(pin);
+          setPinInfo(info);
+        }}
+        onClose={() => setSelectedProduct(null)}
+        onAddToCart={(item) => upsertCartItems([item])}
+      />
+
+      <CartDrawer
+        open={cartOpen}
+        items={cartItems}
+        pincode={pincode}
+        pinInfo={pinInfo}
+        onPincodeChecked={(pin, info) => {
+          setPincode(pin);
+          setPinInfo(info);
+        }}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateQty}
+        onRemoveItem={handleRemoveItem}
+        onClearCart={() => setCartItems([])}
+        onOpenWorkspace={() => setRoute("workspace")}
+        saturdayOffer={saturdayOffer}
+      />
+
+      <GeminiConciergeDrawer
+        cartSummary={cartSummary}
+        open={conciergeOpen}
+        onOpenChange={setConciergeOpen}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AuthProvider>
+        <HandicraftAppShell />
+      </AuthProvider>
+    </ErrorBoundary>
+  );
+}

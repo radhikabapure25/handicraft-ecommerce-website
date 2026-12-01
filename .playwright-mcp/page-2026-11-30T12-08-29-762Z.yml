@@ -1,0 +1,80 @@
+- generic [ref=f1e3]:
+  - generic [ref=f1e4]:
+    - button "Free shipping across India above ₹1,499 · Automated Saturday 15% OFF (Starts in 4d 06h 21m 49s)" [ref=f1e711] [cursor=pointer]
+    - button "Dismiss announcement bar" [ref=f1e6] [cursor=pointer]
+  - banner [ref=f1e10]:
+    - generic [ref=f1e11]:
+      - link "Handicraft" [ref=f1e12] [cursor=pointer]:
+        - /url: "#top"
+      - navigation "Primary Navigation" [ref=f1e712]:
+        - button "Shop" [ref=f1e713] [cursor=pointer]
+        - button "Gift Box 3D" [ref=f1e714] [cursor=pointer]
+        - button "Offers" [ref=f1e715] [cursor=pointer]
+        - button "Journal" [ref=f1e716] [cursor=pointer]
+        - button "Bulk Gifts" [ref=f1e717] [cursor=pointer]
+      - generic [ref=f1e13]:
+        - button "Notifications and New Product Alerts (5 unread)" [ref=f1e15] [cursor=pointer]:
+          - generic [ref=f1e19]: "5"
+        - button "Switch to dark mode" [ref=f1e20] [cursor=pointer]
+        - button "Login with OTP, Password, or Google" [ref=f1e23] [cursor=pointer]
+        - button "0" [ref=f1e28] [cursor=pointer]
+  - main [ref=f1e41]:
+    - generic [ref=f1e672]:
+      - generic [ref=f1e673]:
+        - generic [ref=f1e674]:
+          - paragraph [ref=f1e675]: Your Handicraft Account · Customer · Seller · Admin
+          - heading "My Orders & Account" [level=1] [ref=f1e676]
+          - paragraph [ref=f1e677]: Sign in with Phone/Email 6-Digit OTP, Password, or Google to track orders, sell crafts, or manage the store.
+        - button "Login with OTP / Password / Google" [ref=f1e679] [cursor=pointer]
+      - generic [ref=f1e685]:
+        - button "My Orders" [ref=f1e686] [cursor=pointer]
+        - button "Seller Studio (Locked)" [ref=f1e690] [cursor=pointer]:
+          - text: Seller Studio
+          - generic [ref=f1e695]: (Locked)
+        - button "Admin Console (Locked)" [ref=f1e696] [cursor=pointer]:
+          - text: Admin Console
+          - generic [ref=f1e699]: (Locked)
+      - generic [ref=f1e700]:
+        - generic [ref=f1e701]:
+          - heading "Your Orders (0)" [level=2] [ref=f1e702]
+          - generic [ref=f1e703]: Login with OTP, Password, or Google to save your orders
+        - generic [ref=f1e704]:
+          - paragraph [ref=f1e709]: No orders yet
+          - paragraph [ref=f1e710]: Pick a handmade gift or build a 3D box and place an order to see it tracked right here.
+  - contentinfo [ref=f1e656]:
+    - generic [ref=f1e657]:
+      - generic [ref=f1e658]:
+        - paragraph [ref=f1e659]: Handicraft
+        - paragraph [ref=f1e660]: Made with love by Indian artists · GPay, PhonePe, Paytm, Cards & Razorpay · Your photos stay private
+      - generic [ref=f1e661]:
+        - button "My Orders & Studio Account" [ref=f1e662] [cursor=pointer]
+        - button "3D Gift Box Maker" [ref=f1e663] [cursor=pointer]
+        - button "Journal (10 Posts)" [ref=f1e664] [cursor=pointer]
+        - button "Artisan Map" [ref=f1e665] [cursor=pointer]
+        - button "Technical Docs" [ref=f1e666] [cursor=pointer]
+        - generic [ref=f1e667]: © 2026 Handicraft India
+  - dialog "Login or Sign Up to Handicraft" [ref=f1e718]:
+    - generic [ref=f1e719]:
+      - generic [ref=f1e720]:
+        - generic [ref=f1e721]:
+          - paragraph [ref=f1e722]: Safe Sign In · Google · Password · OTP
+          - heading "Welcome to Handicraft" [level=2] [ref=f1e723]
+        - button "Close login window" [ref=f1e724] [cursor=pointer]
+      - generic [ref=f1e729]:
+        - button "Phone / OTP" [ref=f1e730] [cursor=pointer]
+        - button "Password" [ref=f1e734] [cursor=pointer]
+        - button "Google" [ref=f1e739] [cursor=pointer]
+      - generic [ref=f1e745]:
+        - generic [ref=f1e746]:
+          - generic [ref=f1e747]:
+            - generic [ref=f1e748]: 10-Digit Mobile Number or Email
+            - textbox "10-Digit Mobile Number or Email" [ref=f1e750]:
+              - /placeholder: e.g. 9876543210 or ananya@gmail.com
+          - generic [ref=f1e751]:
+            - generic [ref=f1e752]: Your Name (Optional)
+            - textbox "Your Name (Optional)" [ref=f1e754]:
+              - /placeholder: e.g. Meena Sharma
+          - button "Send 6-Digit OTP" [ref=f1e755] [cursor=pointer]
+        - button "Or Continue with Google in 1 Tap" [ref=f1e757] [cursor=pointer]
+  - button "Open Handicraft Gift Concierge Chat" [ref=f1e668] [cursor=pointer]:
+    - generic [ref=f1e763]: Gift Helper

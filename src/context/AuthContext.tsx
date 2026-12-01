@@ -23,8 +23,6 @@ import type {
   UserProfileRecord,
 } from '../domain/types';
 
-const BOOTSTRAP_ADMIN_EMAIL = 'roshanrdrheal@gmail.com';
-
 export interface OtpChallengeResponse {
   ok: boolean;
   identifier: string;
@@ -166,23 +164,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const snap = await getDoc(userRef);
-        const isBootstrap =
-          firebaseUser.emailVerified && firebaseUser.email === BOOTSTRAP_ADMIN_EMAIL;
-
         if (!snap.exists()) {
-          const initialRoles: Role[] = isBootstrap
-            ? ['CUSTOMER', 'SELLER', 'ADMIN']
-            : ['CUSTOMER'];
+          const initialRoles: Role[] = ['CUSTOMER'];
 
           const payload: Record<string, unknown> = {
             uid: firebaseUser.uid,
             displayName: (firebaseUser.displayName || 'Handicraft Member').slice(0, 100),
             email: (firebaseUser.email || 'member@handicraft.in').slice(0, 180),
             roles: initialRoles,
-            sellerApproved: isBootstrap,
-            ...(isBootstrap
-              ? { sellerStudioName: 'Handicraft Signature Atelier', pickupPincode: '302001' }
-              : {}),
+            sellerApproved: false,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           };
@@ -192,9 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             displayName: String(payload.displayName),
             email: String(payload.email),
             roles: initialRoles,
-            sellerApproved: isBootstrap,
-            sellerStudioName: isBootstrap ? 'Handicraft Signature Atelier' : undefined,
-            pickupPincode: isBootstrap ? '302001' : undefined,
+            sellerApproved: false,
           });
         } else {
           const data = snap.data();

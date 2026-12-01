@@ -16,6 +16,7 @@ import {
 } from '../domain/paymentRails';
 import { formatInr } from '../domain/commerce';
 import type { PaymentRail } from '../domain/types';
+import { apiFetch } from '../lib/supabaseApi';
 
 export interface GatewaySessionData {
   mode: 'live' | 'sandbox';
@@ -71,7 +72,7 @@ export function PaymentGatewayModal({
     setPaying(true);
 
     try {
-      const res = await fetch('/api/payments/verify', {
+      const res = await apiFetch('/api/payments/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

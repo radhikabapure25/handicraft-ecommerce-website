@@ -81,22 +81,38 @@ test('RBAC Matrix — Admin has full governance across policy, sellers, orders, 
   assert.equal(can(ADMIN, 'admin:approve_seller'), true);
 });
 
-test('Firestore Security Rules enforce default-deny, role isolation, and COD protection on custom items', () => {
-  const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
-  const rules = fs.readFileSync(rulesPath, 'utf8');
+test('Supabase migrations enable RLS and enforce checkout invariants', () => {
+  const migrationPath = path.resolve(
+    process.cwd(),
+    'supabase/migrations/20261201093409_initial_handicraft_schema.sql'
+  );
+  const migration = fs.readFileSync(migrationPath, 'utf8');
 
-  // Pillar 1: Global default deny
-  assert.match(rules, /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;/);
-  // Bootstrap Admin + role checks
-  assert.match(rules, /function isAdmin\(\)/);
-  assert.match(rules, /function isApprovedSeller\(\)/);
-  // Customer cannot self-escalate roles on create or update
-  assert.match(rules, /incoming\(\)\.roles\.hasOnly\(\['CUSTOMER'\]\) && incoming\(\)\.sellerApproved == false/);
-  assert.match(rules, /affectedKeys\(\)\.hasOnly\(\['displayName', 'sellerStudioName', 'pickupPincode', 'updatedAt'\]\)/);
-  // COD blocked on customizable orders at the database rule layer
-  assert.match(rules, /\(!data\.hasCustomizableItems \|\| \(data\.codEligible == false && data\.paymentMethod != 'COD'\)\)/);
-  // Store policy writable only by Admin
-  assert.match(rules, /match \/storeConfig\/\{configId\}[\s\S]*allow create, update: if isAdmin\(\)/);
+  assert.match(migration, /alter table public\.profiles enable row level security;/);
+  assert.match(migration, /alter table public\.orders enable row level security;/);
+  assert.match(migration, /private\.current_user_has_role\('ADMIN'\)/);
+  assert.match(migration, /check \(payment_method <> 'COD' or cod_eligible\)/);
+  assert.match(migration, /check \(not has_customizable_items or \(not cod_eligible and payment_method <> 'COD'\)\)/);
+  assert.match(migration, /create policy "users can read their own role grants"/);
+});
+
+test('checkout migration keeps order rows and payment intents inside service-only transactions', () => {
+  const migration = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261201111241_create_checkout_transaction.sql'),
+    'utf8'
+  );
+  const edgeFunction = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/functions/storefront-api/index.ts'),
+    'utf8'
+  );
+
+  assert.match(migration, /create function public\.create_checkout_order/i);
+  assert.match(migration, /create function public\.capture_checkout_payment/i);
+  assert.match(migration, /security invoker/i);
+  assert.match(migration, /grant execute on function public\.create_checkout_order\(jsonb, jsonb, jsonb\) to service_role/i);
+  assert.match(migration, /grant execute on function public\.capture_checkout_payment\(text, text\) to service_role/i);
+  assert.match(edgeFunction, /kind: 'COD_BALANCE_70'/);
+  assert.match(migration, /'customer-uploads'[\s\S]*false/);
 });
 
 test('Catalog has 20 active products across all 5 categories with 100% unique photos, and Blog has 10 unique shoppable posts', () => {

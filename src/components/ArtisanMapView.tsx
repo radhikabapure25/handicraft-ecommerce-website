@@ -18,6 +18,7 @@ import {
   Star,
 } from 'lucide-react';
 import type { MapsGroundingResult } from '../domain/types';
+import { apiFetch } from '../lib/supabaseApi';
 
 function safeExternalUrl(raw?: string): string | null {
   if (!raw) return null;
@@ -252,12 +253,7 @@ function InteractiveMapContent({
 }
 
 export function ArtisanMapView() {
-  const [mapsApiKey, setMapsApiKey] = useState<string>(
-    () =>
-      (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ||
-      (process.env.GOOGLE_MAPS_API_KEY as string | undefined) ||
-      ''
-  );
+  const [mapsApiKey, setMapsApiKey] = useState<string>('');
   const [keyChecked, setKeyChecked] = useState<boolean>(() => Boolean(mapsApiKey));
 
   const [selectedCity, setSelectedCity] = useState(CITY_PRESETS[0].city);
@@ -286,7 +282,7 @@ export function ArtisanMapView() {
       setKeyChecked(true);
       return;
     }
-    fetch('/api/maps/config')
+    apiFetch('/api/maps/config')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.apiKey) {
@@ -320,7 +316,7 @@ export function ArtisanMapView() {
     setGuideError(null);
     const pt = customCenter ?? center;
     try {
-      const res = await fetch('/api/maps/grounding', {
+      const res = await apiFetch('/api/maps/grounding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

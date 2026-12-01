@@ -1,4 +1,4 @@
-import type { Product, StorePolicy, VendorDetails } from './types';
+import type { Product, StorePolicy, VendorDetails } from './types.ts';
 
 // Exclusive unbranded hero editorial photograph (never duplicated on product cards)
 export const IMG_HERO_HAMPER = '/src/assets/images/hero_handicraft_unboxing_1796036282263.jpg';

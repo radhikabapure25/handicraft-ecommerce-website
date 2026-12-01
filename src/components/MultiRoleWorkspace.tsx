@@ -42,7 +42,7 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
     sellerProducts,
     allUsers,
     storePolicy,
-    updateOrderStatusInFirestore,
+    updateOrderStatus,
     updateCorporateQuoteStatus,
     createSellerProduct,
     updateStorePolicy,
@@ -244,7 +244,7 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                       {order.status === 'CONFIRMED' && (
                         <button
                           type="button"
-                          onClick={() => void updateOrderStatusInFirestore(order.id, 'CANCELLED')}
+                          onClick={() => void updateOrderStatus(order.id, 'CANCELLED')}
                           className="px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                         >
                           Cancel Order
@@ -525,7 +525,7 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                                   key={st}
                                   type="button"
                                   disabled={order.status === st}
-                                  onClick={() => void updateOrderStatusInFirestore(order.id, st)}
+                                  onClick={() => void updateOrderStatus(order.id, st)}
                                   className="px-2.5 py-1 text-[11px] font-medium border border-[#E5DEF0] dark:border-[#3A3054] rounded-md bg-white dark:bg-[#1A1527] text-[#211B2E] dark:text-[#F6F2FD] hover:bg-[#5E43A6] hover:text-white disabled:opacity-40 cursor-pointer"
                                 >
                                   {st}

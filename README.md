@@ -1,52 +1,215 @@
-# Handicraft — Indian Handcrafted Gifting Marketplace
+# Handicraft
 
-A full-stack handmade Indian gifting web application featuring a **20-product studio catalog** (100% unique real-world studio photography across all 5 categories), an interactive **3D Gift Box Builder**, **Pan-India PIN-code delivery ETAs**, **Razorpay multi-option checkout** (GPay, PhonePe, Paytm, UPI, Cards, NetBanking, Hybrid 30% UPI + 70% COD), **Multi-Role Workspaces (Customer, Seller, Admin)**, a **10-article Editorial Journal**, **Automated Saturday IST Offers**, **New-Product & Email Notifications**, **Google Maps Artisan Finder**, and **Interactive Technical Documentation**.
+Handicraft is a React storefront concept for Indian handmade gifts. It combines a curated catalog and interactive shopping experience with a Supabase-backed foundation for authentication, seller workspaces, orders, checkout, and private uploads.
 
----
+> **Deployment status:** The frontend builds locally and the public storefront smoke tests pass. The staging database migrations have been applied, but the live `storefront-api` Edge Function health check currently returns `404 NOT_FOUND`. Backend-dependent workflows are not ready for production until the function is deployed and verified. See [Current verification](#current-verification).
 
-## Quick Start (Local Setup)
+## Features
 
-1. **Install dependencies**
-   ```bash
-   npm install
+- **Curated storefront:** 20 sample products across bouquets, crochet, ceramics and candles, hampers, and keepsakes.
+- **Product discovery:** catalog search, product details, offer landing pages, and an editorial journal.
+- **Personalized gifting:** a 3D gift-box studio, product customization, gift notes, and cart persistence.
+- **Commerce rules:** composite cart keys, gift-box capacity validation, mixed-cart delivery estimates, and server-side checkout validation.
+- **Payment options:** payment UI for Razorpay-supported rails, COD restrictions, and an optional hybrid deposit policy. Live payment processing requires configured Razorpay test credentials and a deployed backend.
+- **Multi-role workspaces:** customer, seller, and admin experiences, with server-side authorization intended to enforce role and ownership boundaries.
+- **Additional experiences:** PIN-code delivery checks, artisan map, notifications, corporate gifting, and customer helpline.
+
+The local catalog and UI are not proof that hosted inventory, courier estimates, payments, or every provider integration is live.
+
+## Technology
+
+- Vite 8, React 19, and TypeScript
+- Tailwind CSS 4, Lucide, Motion, and Three.js
+- Supabase Auth, PostgreSQL, Row Level Security, Storage, and Edge Functions
+- Razorpay, Upstash Redis, Google Maps, Gemini, and OpenRouter integrations (credentials are optional and feature-specific)
+- Playwright for public storefront browser smoke tests
+
+## Repository layout
+
+```text
+src/
+  components/       Storefront and feature UI
+  context/          Authentication and workspace state
+  domain/           Catalog, cart, checkout, RBAC, offers, and rate-limit logic
+  lib/              Supabase browser client and API wrapper
+  server/           Server-side provider helpers
+supabase/
+  functions/        Edge Function API and image privacy helpers
+  migrations/       Ordered PostgreSQL migrations
+e2e/                Public storefront Playwright tests
+docs/audit/         Validation and readiness reports
+```
+
+## Requirements
+
+- Node.js 22 (CI uses Node 22)
+- npm
+- A Supabase project for hosted authentication and backend features
+- Docker Desktop or Podman only when running the local Supabase stack
+- Supabase CLI 3.4.0 for local database and function workflows
+
+## Local frontend setup
+
+1. Install dependencies:
+
+   ```powershell
+   npm ci
    ```
-2. **Configure environment variables**
-   ```bash
-   cp .env.example .env
+
+2. Create the local browser environment file:
+
+   ```powershell
+   Copy-Item .env.example .env
    ```
-   Fill in optional keys (`OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `GOOGLE_MAPS_API_KEY`, `EMAIL_WEBHOOK_URL`, `OTP_WEBHOOK_URL`). `OPENROUTER_API_KEY` enables the customer helpline; its backend uses only free models and returns a friendly fallback if they are unavailable. Keep it in `.env` or your hosting provider's server secrets, never in frontend variables.
-3. **Start the development server (Express + Vite on port 3000)**
-   ```bash
+
+3. Set the two browser configuration values in `.env`:
+
+   ```dotenv
+   VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+   VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+   ```
+
+   The Supabase publishable key is intended for browser use. Do not put a service-role key, payment secret, webhook secret, or other private credential in a `VITE_*` variable. Vite embeds `VITE_*` values into the browser bundle.
+
+4. Start the frontend:
+
+   ```powershell
    npm run dev
    ```
-4. **Run Type-Check, Production Build & Unit Tests**
-   ```bash
-   npm run lint
-   npm run build
-   npx tsx --test src/domain/commerce.test.ts src/domain/paymentRails.test.ts src/domain/saturdayOffers.test.ts src/domain/rbacPermissions.test.ts
-   ```
 
----
+   Vite prints the local URL, normally `http://localhost:5173`.
 
-## Architecture Highlights
+The storefront UI can render independently of some backend features, but authentication and API-backed flows require valid Supabase configuration and a deployed/served Edge Function.
 
-- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Three.js (`GiftBox3DStudio`), Lucide icons, Light & Dark mode.
-- **Backend**: Express (`server.ts`) with Zod validation, server-side catalog price verification, Razorpay Orders API + HMAC-SHA256 signature verification, replay protection, IST Saturday offer engine, and notification subscriptions.
-- **Customer Helpline**: Express `/api/chat` endpoint sends catalog- and policy-grounded requests to OpenRouter using its `:free` models, with ordered retries and bounded timeouts. The fallback model list is based on [OpenRouter's free-model collection](https://openrouter.ai/collections/free-models).
-- **Database & Auth**:
-  - **Currently Live**: Firebase Auth (Google Sign-In) + Cloud Firestore with hardened default-deny `firestore.rules` + credential/6-digit OTP login.
-  - **Recommended Production Upgrade**: **Supabase (PostgreSQL + Drizzle ORM + RLS)** for relational GST invoicing, ACID inventory locks, and `pg_cron` scheduled offers, paired with **Upstash Redis** for 6-hour Shiprocket PIN-code ETA caching (see `/docs/decisions/` and the in-app **Docs** tab).
-- **Multi-Role RBAC**:
-  - **Customer**: Browse, build 3D boxes, order, track/cancel own `CONFIRMED` orders, apply to become a Seller.
-  - **Seller (Approved)**: Publish SKUs to Firestore, manage assigned fulfillment statuses (`CRAFTING`, `SHIPPED`, `DELIVERED`).
-  - **Admin**: Govern global Hybrid 30/70 COD payment policy, approve/revoke Sellers, manage Corporate Bulk Quotes.
+## Local Supabase setup (optional)
 
----
+The local Supabase stack requires Docker Desktop or Podman. From the repository root:
 
-## Pre-Zip & Submission Checklist
+```powershell
+npx supabase@3.4.0 start
+npx supabase@3.4.0 db reset
+```
 
-Before zipping this repository for download or submission:
-1. **Exclude generated & heavy folders**: `node_modules/`, `dist/`, `.playwright-cli/`, and `.aistudio/` (reduces archive size from ~460 MB to ~15 MB).
-2. **Confirm zero secrets are packaged**: Ensure `.env` and any downloaded key CSVs are NOT included—only `.env.example` should be zipped.
-3. **Include documentation**: Keep `README.md`, `/docs/decisions/` (5 ADRs), `/docs/system-design.md`, `firebase-blueprint.json`, `firestore.rules`, and `security_spec.md`.
-4. **Verify green checks**: Run `npm run lint`, `npm run build`, and all domain `node:test` suites.
+`db reset` resets the **local** database and reapplies the migrations and seed data. Do not use a reset command against a hosted project.
+
+Copy the local function-secret template and fill only credentials needed for local feature testing:
+
+```powershell
+Copy-Item supabase/functions/.env.example supabase/functions/.env
+npx supabase@3.4.0 functions serve storefront-api --env-file supabase/functions/.env
+```
+
+Configure `.env` with the local Supabase URL and publishable key reported by `supabase start`. The function template lists optional provider variables such as Razorpay test keys, Upstash, maps, AI providers, and email webhook settings. Supabase service credentials belong only in the Edge Function runtime. Both `.env` files are ignored by Git.
+
+To stop the local stack:
+
+```powershell
+npx supabase@3.4.0 stop
+```
+
+## Environment variables
+
+| Variable | Where it belongs | Purpose |
+|---|---|---|
+| `VITE_SUPABASE_URL` | Vite/Vercel frontend | Supabase project URL; public |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Vite/Vercel frontend | Supabase browser publishable key; public |
+| `APP_ENV` | Edge Function | Controls environment-specific behavior |
+| `APP_URL` | Edge Function | Application URL used by server-side integrations |
+| `RAZORPAY_KEY_ID` | Edge Function | Razorpay test/live key ID, depending on environment |
+| `RAZORPAY_KEY_SECRET` | Edge Function | Private payment verification/order secret |
+| `RAZORPAY_WEBHOOK_SECRET` | Edge Function | Webhook signature verification secret |
+| `UPSTASH_REDIS_REST_URL` | Edge Function | Distributed rate-limit/cache service |
+| `UPSTASH_REDIS_REST_TOKEN` | Edge Function | Private Upstash credential |
+| `GOOGLE_MAPS_API_KEY` | Edge Function/provider configuration | Maps integration; apply provider-side restrictions |
+| `GEMINI_API_KEY` | Edge Function | Optional Gemini feature |
+| `OPENROUTER_API_KEY` | Edge Function | Optional customer-helpline model access |
+| `EMAIL_WEBHOOK_URL` | Edge Function | Optional notification integration |
+
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are read by the Edge Function and must be available to its server runtime. Never expose the service-role key in the browser or commit it. The Supabase project provides its own function secrets/configuration; do not copy private values into this README.
+
+## Quality checks
+
+Run the local checks before opening a pull request or deploying:
+
+```powershell
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run test:e2e
+npm audit --audit-level=high
+```
+
+Available npm scripts:
+
+| Script | Description |
+|---|---|
+| `npm run dev` | Start Vite development server |
+| `npm run build` | Create the static production bundle in `dist/` |
+| `npm run preview` | Serve the built bundle locally |
+| `npm run typecheck` | Run TypeScript without emitting files |
+| `npm run lint` | Run ESLint |
+| `npm test` | Run domain, server-helper, and image-privacy tests |
+| `npm run test:e2e` | Build in isolated test mode and run Playwright smoke tests |
+
+The Playwright suite tests the public storefront shell only; it does not prove authenticated RLS, checkout, or hosted payment behavior.
+
+## Database migrations
+
+All schema changes belong in timestamped SQL files under `supabase/migrations/`. Use migrations rather than manual production database edits.
+
+- Inspect migration files and target project before any remote operation.
+- Use a dedicated staging project first and pass its verified project reference explicitly to CLI commands.
+- Apply and validate staging migrations before deploying dependent backend code.
+- Never run `db reset` against a hosted project.
+- Do not deploy to or mutate production without explicit owner approval.
+
+The staging database currently has all five repository migrations applied and reports no pending migrations. Production was not changed.
+
+## Vercel deployment
+
+This repository is a Vite static frontend. Recommended Vercel project settings:
+
+- **Framework preset:** Vite
+- **Root directory:** repository root
+- **Install command:** `npm ci`
+- **Build command:** `npm run build`
+- **Output directory:** `dist`
+- **Node.js:** 22
+
+Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to Vercel's **Preview** environment using the staging Supabase project. Configure Production separately only when production backend readiness and approval are complete. Vite values are resolved at build time, so redeploy after changing them.
+
+Vercel deploys only the frontend. Supabase migrations, Edge Functions, and their private secrets are deployed/configured separately in Supabase. After a preview is Ready, check the browser console and network panel, test sign-in and API-backed flows, and verify the function health route before considering production.
+
+## Server-side invariants
+
+- Derive user roles from `public.user_roles`, not client-writable metadata.
+- Require approved-seller ownership for seller writes and scope customer/seller records to their owner.
+- Recompute prices, shipping, COD eligibility, and checkout totals on the server.
+- Reject COD for customizable products and custom gift boxes.
+- Validate uploads using size and file-signature checks, strip image metadata, and keep uploaded media private.
+- Keep personal and payment responses private and non-cacheable.
+- Use rate limiting for protected/high-cost routes.
+
+See [security_spec.md](./security_spec.md) and [docs/system-design.md](./docs/system-design.md) for additional requirements.
+
+## Current verification
+
+Verified locally on 2026-12-01:
+
+- Typecheck and lint pass.
+- 28 unit tests pass.
+- Production build passes.
+- 5 public storefront Playwright tests pass.
+- `npm audit --audit-level=high` reports zero vulnerabilities.
+- The production build reports a large JavaScript chunk warning; it is non-blocking but should be considered during performance tuning.
+
+Hosted staging status at the same check:
+
+- Five migrations are applied; migration history is synchronized and the database is up to date.
+- The staging catalog has 20 active products, 40 active variants, and no orphan variants.
+- The `storefront-api` health request returned `404 NOT_FOUND` because the function was not found. Deploy the function to staging and verify HTTP 200 before testing backend-dependent workflows.
+- Authenticated cross-tenant RLS, MFA, payment sandbox/replay, and private-upload retrieval still need live staging verification.
+- No production deployment has been performed.
+
+See the [audit reports](./docs/audit/) for details and known limitations.

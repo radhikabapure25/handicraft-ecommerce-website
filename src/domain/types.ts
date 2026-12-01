@@ -67,6 +67,7 @@ export interface CustomizationPayload {
   boxTitle?: string;
   boxSubtitle?: string;
   uploadedPhotoName?: string;
+  uploadedPhotoStoragePath?: string;
   uploadedPhotoDataUrl?: string;
   photoMagicVerified?: boolean;
 }

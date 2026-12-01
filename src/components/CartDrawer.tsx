@@ -35,6 +35,7 @@ import type {
   PinCodeServiceability,
   ShippingMode,
 } from "../domain/types";
+import { apiFetch } from "../lib/supabaseApi";
 
 interface CartDrawerProps {
   open: boolean;
@@ -95,7 +96,7 @@ export function CartDrawer({
     isAuthenticated,
     profile,
     storePolicy,
-    saveOrderToFirestore,
+    saveOrder,
     openAuthModal,
   } = useAuth();
   const [shippingMode, setShippingMode] =
@@ -208,7 +209,7 @@ export function CartDrawer({
         ? `2 Parcels: Ready by ${ctx.evaluation.split.readyToShipDateLabel} · Custom by ${ctx.evaluation.split.madeToOrderDateLabel}`
         : `All together by ${ctx.evaluation.consolidated.estimatedDateLabel}`;
 
-    const saved = await saveOrderToFirestore({
+    const saved = await saveOrder({
       orderNumber: ctx.orderNumber,
       customerId: user?.uid || credentialUser?.uid || "guest",
       customerName: ctx.buyerName,
@@ -234,6 +235,7 @@ export function CartDrawer({
       sellerIds: Array.from(new Set(items.map((i) => i.sellerId))),
       estimatedDeliveryText,
       status: "CONFIRMED",
+      items,
     });
 
     setConfirmedPaymentBadge(
@@ -279,7 +281,7 @@ export function CartDrawer({
 
       // Pure Cash on Delivery validates directly without opening online payment gateway
       if (effectivePaymentMethod === "COD") {
-        const res = await fetch("/api/checkout/validate", {
+        const res = await apiFetch("/api/checkout/validate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -313,13 +315,14 @@ export function CartDrawer({
       }
 
       // Online or Hybrid 30% UPI order -> Create server-verified Razorpay order
-      const payRes = await fetch("/api/payments/create-order", {
+      const payRes = await apiFetch("/api/payments/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pincode: activePin,
           shippingMode: activeShippingMode,
           paymentMethod: effectivePaymentMethod,
+          customerName: buyerName,
           saturdayPreview: saturdayOffer.isPreviewMode,
           policy: storePolicy,
           items,
@@ -393,7 +396,7 @@ export function CartDrawer({
             razorpay_payment_id: string;
             razorpay_signature: string;
           }) => {
-            const verifyRes = await fetch("/api/payments/verify", {
+            const verifyRes = await apiFetch("/api/payments/verify", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({

@@ -8,7 +8,7 @@ import type {
   PinCodeServiceability,
   ShippingMode,
   StorePolicy,
-} from './types';
+} from './types.ts';
 
 export const GIFT_BOX_SLOT_POINTS: Record<GiftBoxSizeSlot, number> = {
   TINY: 1,
@@ -40,7 +40,7 @@ export function canonicalJson(value: unknown): string {
 
 /**
  * Pure TypeScript SHA-256 (FIPS 180-4) so composite cart line-item keys work
- * identically in Node tests, Express server routes, and the browser without async drift.
+ * identically in Node tests, Supabase Edge Functions, and the browser without async drift.
  */
 export function sha256Hex(input: string): string {
   const bytes = new TextEncoder().encode(input);
@@ -149,6 +149,7 @@ export function computeCompositeCartKey(
     giftNote: customizationPayload.giftNote?.trim() || undefined,
     ribbonColor: customizationPayload.ribbonColor?.trim() || undefined,
     uploadedPhotoName: customizationPayload.uploadedPhotoName?.trim() || undefined,
+    uploadedPhotoStoragePath: customizationPayload.uploadedPhotoStoragePath?.trim() || undefined,
   };
   const raw = `${productId}|${variantId}|${canonicalJson(hashablePayload)}|${giftBoxGroupId ?? 'STANDALONE'}`;
   return sha256Hex(raw);
@@ -248,7 +249,7 @@ export function addDaysAndFormat(daysFromNow: number, baseDate: Date = new Date(
 
 /**
  * Authoritative Mixed-Cart Fulfillment, Delivery ETA, and RTO/COD Protection Engine.
- * Mirrors server-side logic (Golden Rule 8) and is invoked by Express API routes.
+ * Mirrors server-side logic (Golden Rule 8) and is invoked by Supabase Edge Functions.
  */
 export function evaluateCartFulfillmentAndCod(
   items: CartLineItem[],

@@ -6,5 +6,13 @@ coverage/
 *.log
 .env*
 !.env.example
+supabase/functions/.env
 .playwright-cli/
+.playwright-mcp/
 .aistudio/
+test-results/
+playwright-report/
+
+# Local AI/editor configuration; may contain machine- or project-specific endpoints.
+.serena/
+.vscode/mcp.json

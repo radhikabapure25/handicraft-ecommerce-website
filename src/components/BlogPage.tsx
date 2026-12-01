@@ -11,6 +11,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { BLOG_CATEGORIES, BLOG_POSTS, type BlogCategory, type BlogPost } from '../domain/blogs';
+import { apiFetch } from '../lib/supabaseApi';
 
 interface BlogPageProps {
   onOpenProductBySlug: (slug: string) => void;
@@ -52,7 +53,7 @@ export function BlogPage({ onOpenProductBySlug, onOpenOffers }: BlogPageProps) {
     setNewsletterStatus(null);
     setSubmitting(true);
     try {
-      const res = await fetch('/api/notifications/subscribe', {
+      const res = await apiFetch('/api/notifications/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

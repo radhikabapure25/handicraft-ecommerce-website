@@ -48,6 +48,23 @@ test('composite SHA-256 cart key keeps identical Crochet Daisy Keychains with di
   assert.equal(keyMeera, keyMeeraReordered);
 });
 
+test('composite SHA-256 cart key keeps identical photo gifts with different private uploads distinct', () => {
+  const first = computeCompositeCartKey(
+    'sku-custom-birthday-hamper',
+    'var-hamper-classic',
+    { uploadedPhotoName: 'family.jpg', uploadedPhotoStoragePath: 'user-id/upload-one.jpg' },
+    null
+  );
+  const second = computeCompositeCartKey(
+    'sku-custom-birthday-hamper',
+    'var-hamper-classic',
+    { uploadedPhotoName: 'family.jpg', uploadedPhotoStoragePath: 'user-id/upload-two.jpg' },
+    null
+  );
+
+  assert.notEqual(first, second);
+});
+
 test('composite SHA-256 cart key keeps 3D Gift Boxes with different boxShape, boxArt, or boxTitle distinct', () => {
   const keyHex = computeCompositeCartKey(
     'sku-lavender-ceramic-mug',

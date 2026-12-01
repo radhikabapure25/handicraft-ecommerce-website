@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { MapPin, Truck, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { addDaysAndFormat, isValidIndianPincode } from '../domain/commerce';
 import type { PinCodeServiceability } from '../domain/types';
+import { apiFetch } from '../lib/supabaseApi';
 
 interface PincodeCheckerProps {
   pincode: string;
@@ -35,7 +36,7 @@ export function PincodeChecker({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/logistics/serviceability?pincode=${encodeURIComponent(cleaned)}&weightGrams=${weightGrams}`
       );
       const data = await res.json();

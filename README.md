@@ -164,7 +164,7 @@ All schema changes belong in timestamped SQL files under `supabase/migrations/`.
 - Never run `db reset` against a hosted project.
 - Do not deploy to or mutate production without explicit owner approval.
 
-The staging database currently has all five repository migrations applied and reports no pending migrations. Production was not changed.
+The staging database had the first five repository migrations applied and reported no pending migrations before the local cancellation migration was added. Apply and validate the new migration on staging before deploying the updated Edge Function. Production was not changed.
 
 ## Vercel deployment
 
@@ -185,6 +185,7 @@ Vercel deploys only the frontend. Supabase migrations, Edge Functions, and their
 
 - Derive user roles from `public.user_roles`, not client-writable metadata.
 - Require approved-seller ownership for seller writes and scope customer/seller records to their owner.
+- Customers can cancel only their own `CONFIRMED` or `PENDING_PAYMENT` orders; administrators need AAL2. Cancellation and payment capture lock the order before its payment intent. A cancellation that commits first marks pending intents `FAILED` and later capture/verification returns a conflict without confirming the order. Captured payments are not refunded automatically, including when a confirmed order is cancelled; support must arrange refunds. A late capture after pending cancellation returns a conflict and leaves the order cancelled.
 - Recompute prices, shipping, COD eligibility, and checkout totals on the server.
 - Reject COD for customizable products and custom gift boxes.
 - Validate uploads using size and file-signature checks, strip image metadata, and keep uploaded media private.
@@ -193,12 +194,14 @@ Vercel deploys only the frontend. Supabase migrations, Edge Functions, and their
 
 See [security_spec.md](./security_spec.md) and [docs/system-design.md](./docs/system-design.md) for additional requirements.
 
+The database test suite covers both serialized outcomes for a pending-payment race: cancellation first keeps the order cancelled and invalidates the intent; capture first confirms the order and causes a stale cancellation request to conflict. Run it with `npx supabase@3.4.0 test db` after starting and resetting the local Supabase stack.
+
 ## Current verification
 
 Verified locally on 2026-12-01:
 
 - Typecheck and lint pass.
-- 28 unit tests pass.
+- 30 unit tests pass.
 - Production build passes.
 - 5 public storefront Playwright tests pass.
 - `npm audit --audit-level=high` reports zero vulnerabilities.

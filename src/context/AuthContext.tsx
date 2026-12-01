@@ -43,6 +43,7 @@ interface AuthContextValue {
   credentialUser: CredentialUserSession | null;
   isAuthenticated: boolean;
   authMethod: 'google' | 'github' | 'credentials' | 'otp' | null;
+  aal2: boolean;
   otpVerified: boolean;
   profile: UserProfileRecord | null;
   authReady: boolean;
@@ -81,6 +82,7 @@ interface AuthContextValue {
     order: Omit<OrderRecord, 'id' | 'createdAtLabel'> & { items: CartLineItem[] }
   ) => Promise<OrderRecord>;
   updateOrderStatus: (orderId: string, nextStatus: OrderStatus) => Promise<void>;
+  cancelOrder: (orderId: string, expectedStatus: OrderStatus) => Promise<void>;
   saveCorporateQuote: (quote: Omit<CorporateQuoteRecord, 'id' | 'requesterId' | 'status' | 'createdAtLabel'>) => Promise<void>;
   updateCorporateQuoteStatus: (quoteId: string, status: CorporateQuoteRecord['status']) => Promise<void>;
   createSellerProduct: (input: {
@@ -177,6 +179,7 @@ async function postApi<T>(path: string, body: unknown): Promise<T> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authMethod, setAuthMethod] = useState<'google' | 'github' | 'credentials' | 'otp' | null>(null);
+  const [aal2, setAal2] = useState(false);
   const [otpVerified, setOtpVerified] = useState(false);
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -207,6 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthUser(nextUser);
       setAuthError(null);
       setAuthReady(false);
+      setAal2(false);
 
       if (!nextUser) {
         setProfile(null);
@@ -235,12 +239,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         void (async () => {
           try {
             const client = requireSupabase();
-            const { data: profileRow, error: profileError } = await client
-              .from('profiles')
-              .select('id,email,display_name')
-              .eq('id', nextUser.id)
-              .maybeSingle();
+            const [{ data: profileRow, error: profileError }, { data: assurance, error: assuranceError }] =
+              await Promise.all([
+                client
+                  .from('profiles')
+                  .select('id,email,display_name')
+                  .eq('id', nextUser.id)
+                  .maybeSingle(),
+                client.auth.mfa.getAuthenticatorAssuranceLevel(),
+              ]);
             if (profileError) throw profileError;
+            if (assuranceError) throw assuranceError;
+            setAal2(assurance.currentLevel === 'aal2');
             if (!profileRow) {
               throw new Error('Your profile is not ready yet. Please sign out and try again.');
             }
@@ -679,6 +689,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error) throw error;
     setAuthUser(null);
     setAuthMethod(null);
+    setAal2(false);
     setOtpVerified(false);
     setProfile(null);
     setOrders([]);
@@ -702,6 +713,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const updateOrderStatus = async (orderId: string, nextStatus: OrderStatus) => {
     await postApi('/api/orders/update-status', { orderId, status: nextStatus });
     await refreshRecords();
+  };
+
+  const cancelOrder = async (orderId: string, expectedStatus: OrderStatus) => {
+    try {
+      await postApi('/api/orders/cancel', { orderId, expectedStatus });
+    } finally {
+      await refreshRecords();
+    }
   };
 
   const saveCorporateQuote = async (
@@ -766,6 +785,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         credentialUser: currentCredentialUser,
         isAuthenticated,
         authMethod: authMethodValue,
+        aal2,
         otpVerified,
         profile,
         authReady,
@@ -789,6 +809,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         storePolicy,
         saveOrder,
         updateOrderStatus,
+        cancelOrder,
         saveCorporateQuote,
         updateCorporateQuoteStatus,
         createSellerProduct,

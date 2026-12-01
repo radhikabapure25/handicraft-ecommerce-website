@@ -4,6 +4,7 @@ import type {
   CustomizationPayload,
   FulfillmentEvaluation,
   GiftBoxSizeSlot,
+  OrderStatus,
   PaymentMethod,
   PinCodeServiceability,
   ShippingMode,
@@ -393,6 +394,7 @@ export function validateCheckoutPaymentMethod(
  */
 export type RbacAction =
   | 'order:read'
+  | 'order:cancel'
   | 'order:update_status'
   | 'product:manage'
   | 'admin:policy'
@@ -401,12 +403,17 @@ export type RbacAction =
 export function can(
   actor: ActorContext | null,
   action: RbacAction,
-  resource?: { customerId?: string; sellerId?: string; sellerIds?: string[] }
+  resource?: {
+    customerId?: string;
+    sellerId?: string;
+    sellerIds?: string[];
+    status?: OrderStatus;
+  }
 ): boolean {
   if (!actor || !actor.emailVerified) return false;
   const roles = new Set(actor.roles);
 
-  if (roles.has('ADMIN')) return true;
+  if (roles.has('ADMIN') && action !== 'order:cancel') return true;
 
   switch (action) {
     case 'order:read':
@@ -420,6 +427,11 @@ export function can(
         return true;
       }
       return false;
+
+    case 'order:cancel':
+      if (!resource || !isCancellableOrderStatus(resource.status)) return false;
+      if (roles.has('ADMIN')) return actor.aal2 === true;
+      return roles.has('CUSTOMER') && resource.customerId === actor.userId;
 
     case 'order:update_status':
       if (!resource) return false;
@@ -441,6 +453,10 @@ export function can(
     case 'admin:approve_seller':
       return false;
   }
+}
+
+export function isCancellableOrderStatus(status: OrderStatus | undefined): boolean {
+  return status === 'CONFIRMED' || status === 'PENDING_PAYMENT';
 }
 
 export function formatInr(amount: number): string {

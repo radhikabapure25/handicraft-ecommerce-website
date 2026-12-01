@@ -6,6 +6,7 @@ import { corsHeaders } from '@supabase/supabase-js/cors';
 import {
   can,
   evaluateCartFulfillmentAndCod,
+  isCancellableOrderStatus,
   isValidIndianPincode,
   validateCheckoutPaymentMethod,
   validateImageMagicBytes,
@@ -478,23 +479,11 @@ async function persistOrder(
 
   if (existing) {
     if (existing.status === 'PENDING_PAYMENT') {
-      const { data: intent, error: intentError } = await admin
-        .from('payment_intents')
-        .select('status')
-        .eq('order_id', existing.id)
-        .in('status', ['CAPTURED', 'AUTHORIZED'])
-        .maybeSingle();
-      if (intentError) throw intentError;
-      if (!intent || !confirmed) throw new ApiError('Payment must be verified before confirming this order.', 402);
-      const { data: updated, error: updateError } = await admin
-        .from('orders')
-        .update({ status: 'CONFIRMED' })
-        .eq('id', existing.id)
-        .eq('customer_id', actor.userId)
-        .select('*')
-        .single();
-      if (updateError) throw updateError;
-      return updated as JsonRecord;
+      throw new ApiError(
+        'Payment must be verified before this order can be confirmed.',
+        confirmed ? 409 : 402,
+        'PAYMENT_VERIFICATION_REQUIRED',
+      );
     }
     if (existing.status === 'CONFIRMED') return existing as JsonRecord;
     throw new ApiError('This order cannot be confirmed.', 409);
@@ -651,7 +640,7 @@ async function verifyPayment(actor: ActorContext, value: unknown): Promise<JsonR
   const razorpayOrderId = requireText(body.razorpayOrderId, 'payment order ID', 120);
   const { data: intent, error: intentError } = await admin
     .from('payment_intents')
-    .select('id,order_id,amount_paise,status,razorpay_payment_id,orders!inner(customer_id,order_number,cod_balance_paise)')
+    .select('id,order_id,amount_paise,status,razorpay_payment_id,orders!inner(customer_id,order_number,cod_balance_paise,status)')
     .eq('razorpay_order_id', razorpayOrderId)
     .maybeSingle();
   if (intentError) throw intentError;
@@ -659,6 +648,13 @@ async function verifyPayment(actor: ActorContext, value: unknown): Promise<JsonR
     throw new ApiError('Payment session expired or not found.', 404);
   }
   if (intent.status === 'CAPTURED') {
+    if (text(record(intent.orders).status) === 'CANCELLED') {
+      throw new ApiError(
+        'This order was cancelled after payment capture. Contact support if you need help with a refund.',
+        409,
+        'ORDER_CANCELLED',
+      );
+    }
     return {
       verified: true,
       mode: 'live',
@@ -750,7 +746,20 @@ async function verifyPayment(actor: ActorContext, value: unknown): Promise<JsonR
     p_razorpay_order_id: razorpayOrderId,
     p_razorpay_payment_id: paymentId,
   });
-  if (captureError) throw captureError;
+  if (captureError) {
+    const message = text(record(captureError).message);
+    if (message.includes('ORDER_CANCELLED')) {
+      throw new ApiError(
+        'This order was cancelled while payment was processing and will remain cancelled. If you were charged, contact support for a refund.',
+        409,
+        'ORDER_CANCELLED',
+      );
+    }
+    if (message.includes('PAYMENT_INTENT_CANNOT_BE_CAPTURED') || message.includes('ORDER_NOT_PENDING_PAYMENT')) {
+      throw new ApiError('This payment can no longer be applied to the order.', 409, 'PAYMENT_NOT_APPLICABLE');
+    }
+    throw captureError;
+  }
   const captured = Array.isArray(capturedRows) ? capturedRows[0] : capturedRows;
   if (!captured) throw new Error('Payment capture transaction returned no order.');
   return {
@@ -814,6 +823,35 @@ async function createPhotoSignedUrl(actor: AuthenticatedActor, value: unknown): 
 
 async function adminClient(request: Request): Promise<ActorContext> {
   return requireRole(request, 'ADMIN');
+}
+
+function throwCancellationRpcError(error: unknown): never {
+  const code = text(record(error).code);
+  const message = text(record(error).message);
+  if (code === 'P0002' || message.includes('ORDER_NOT_FOUND')) {
+    throw new ApiError('Not found.', 404, 'ORDER_NOT_FOUND');
+  }
+  if (message.includes('ADMIN_AAL2_REQUIRED')) {
+    throw new ApiError('MFA is required to cancel orders as an administrator.', 403, 'MFA_REQUIRED');
+  }
+  if (message.includes('ORDER_CHANGED')) {
+    throw new ApiError(
+      'This order changed before cancellation could be completed. Its latest status has been refreshed.',
+      409,
+      'ORDER_CHANGED',
+    );
+  }
+  if (message.includes('PAYMENT_ALREADY_CAPTURED')) {
+    throw new ApiError(
+      'Payment was captured before cancellation. The order was not cancelled; refresh its status.',
+      409,
+      'PAYMENT_ALREADY_CAPTURED',
+    );
+  }
+  if (message.includes('ORDER_NOT_CANCELLABLE')) {
+    throw new ApiError('This order can no longer be cancelled.', 409, 'ORDER_NOT_CANCELLABLE');
+  }
+  throw error;
 }
 
 async function sellerProfile(actor: ActorContext) {
@@ -931,11 +969,62 @@ async function execute(path: string, query: JsonRecord, body: unknown, request: 
     const order = await persistOrder(actor, body, true);
     return response({ order });
   }
+  if (path === '/api/orders/cancel') {
+    const actor = await getActor(request);
+    const hasAdminRole = actor.roles.includes('ADMIN');
+    if (hasAdminRole && !actor.aal2) {
+      throw new ApiError('MFA is required to cancel orders as an administrator.', 403, 'MFA_REQUIRED');
+    }
+
+    const orderId = requireText(input.orderId, 'order ID', 80);
+    const expectedStatus = text(input.expectedStatus) as OrderStatus;
+    if (!isCancellableOrderStatus(expectedStatus)) {
+      throw new ApiError('This order can no longer be cancelled.', 409, 'ORDER_NOT_CANCELLABLE');
+    }
+
+    const { data: order, error: orderError } = await admin
+      .from('orders')
+      .select('customer_id,status')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (orderError) throw orderError;
+    if (!order) throw new ApiError('Not found.', 404, 'ORDER_NOT_FOUND');
+
+    const customerId = text(record(order).customer_id);
+    const status = text(record(order).status) as OrderStatus;
+    const isOwnerCustomer = actor.roles.includes('CUSTOMER') && customerId === actor.userId;
+    const isAuthorizedAdmin = hasAdminRole && actor.aal2;
+    if (!isOwnerCustomer && !isAuthorizedAdmin) {
+      throw new ApiError('Not found.', 404, 'ORDER_NOT_FOUND');
+    }
+    if (!isCancellableOrderStatus(status)) {
+      throw new ApiError('This order can no longer be cancelled.', 409, 'ORDER_NOT_CANCELLABLE');
+    }
+    if (status !== expectedStatus) {
+      throw new ApiError(
+        'This order changed before cancellation could be completed. Its latest status has been refreshed.',
+        409,
+        'ORDER_CHANGED',
+      );
+    }
+    if (!can(actor, 'order:cancel', { customerId, status })) {
+      throw new ApiError('Not found.', 404, 'ORDER_NOT_FOUND');
+    }
+
+    const { data: cancelledStatus, error: cancelError } = await admin.rpc('cancel_checkout_order', {
+      p_order_id: orderId,
+      p_actor_user_id: actor.userId,
+      p_expected_status: expectedStatus,
+      p_actor_aal2: actor.aal2,
+    });
+    if (cancelError) throwCancellationRpcError(cancelError);
+    return response({ ok: true, status: cancelledStatus });
+  }
   if (path === '/api/orders/update-status') {
     const actor = await getActor(request);
     const orderId = requireText(input.orderId, 'order ID', 80);
     const status = input.status as OrderStatus;
-    if (!['CRAFTING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].includes(status)) {
+    if (!['CRAFTING', 'SHIPPED', 'DELIVERED'].includes(status)) {
       throw new ApiError('Invalid order status.');
     }
     const isAdmin = actor.roles.includes('ADMIN') && actor.aal2;
@@ -957,6 +1046,7 @@ async function execute(path: string, query: JsonRecord, body: unknown, request: 
       .update({ status })
       .eq('id', orderId)
       .neq('status', 'PENDING_PAYMENT')
+      .neq('status', 'CANCELLED')
       .select('id')
       .maybeSingle();
     if (error) throw error;

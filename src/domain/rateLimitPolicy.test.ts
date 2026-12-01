@@ -11,6 +11,10 @@ test('high-cost and abuse-prone routes have route-specific distributed limits', 
     limit: 15,
     windowSeconds: 300,
   });
+  assert.deepEqual(rateLimitPolicyFor('/api/orders/cancel'), {
+    limit: 15,
+    windowSeconds: 300,
+  });
   assert.deepEqual(rateLimitPolicyFor('/api/logistics/serviceability'), {
     limit: 30,
     windowSeconds: 60,

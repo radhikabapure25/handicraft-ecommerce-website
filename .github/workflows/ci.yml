@@ -30,6 +30,7 @@ jobs:
         run: |
           npx --yes supabase@3.4.0 start
           npx --yes supabase@3.4.0 db reset
+          npx --yes supabase@3.4.0 test db
       - name: Stop local Supabase
         if: always()
         run: npx --yes supabase@3.4.0 stop --no-backup

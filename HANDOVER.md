@@ -9,8 +9,9 @@ For setup, architecture, environment variables, test commands, and deployment gu
 ## Current status
 
 - The active MVP architecture is Vite + React + Supabase.
-- Local typecheck, lint, 28 unit tests, production build, five public Playwright smoke tests, and `npm audit` pass.
-- The dedicated staging database has all five repository migrations applied; migration history is synchronized.
+- Local typecheck, lint, domain tests, production build, five public Playwright smoke tests, and `npm audit` passed before the latest cancellation-rule changes; rerun verification before pushing.
+- The dedicated staging database had its first five repository migrations applied. The new order-cancellation migration is local and must be applied and validated on staging.
+- Customer/admin order cancellation is now implemented in the feature branch with atomic status checks and pending-payment invalidation; a gateway capture observed after cancellation remains unconfirmed and requires support-led refund handling.
 - The latest staging `storefront-api` health request returned `404 NOT_FOUND`: the function is not deployed/available at its expected endpoint.
 - Authenticated RLS/MFA sessions, Razorpay sandbox and webhook replay, private upload retrieval, and other external integrations still need live staging validation.
 - No production migration or deployment has been performed.

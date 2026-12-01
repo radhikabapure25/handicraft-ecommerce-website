@@ -93,7 +93,8 @@ A single `user_id` may hold multiple roles in `user_roles`. Every server action 
 | Browse catalog, check pin-code ETA | Allow (incl. Guest) | Allow | Allow | — |
 | Manage own cart & Gift Box Builder | Allow (own cart) | Allow (own cart) | Allow (own cart) | `404` |
 | Place order & upload hamper photos | Allow | Allow (as buyer) | Allow (as buyer) | `401` / `400` |
-| Read / cancel order (`/api/orders/:id`) | Own `customer_id` only | **Line items only** where `seller_id === actor.sellerProfileId` | All orders | `404` (anti-enumeration) |
+| Read order | Own `customer_id` only | **Line items only** where `seller_id === actor.sellerProfileId` | All orders | `404` (anti-enumeration) |
+| Cancel order | Own `customer_id`, status is `CONFIRMED` or `PENDING_PAYMENT` | Never | Any eligible order with AAL2 | `404` (anti-enumeration) / `409` (ineligible or changed) |
 | Signed URL for custom hamper photo | Own uploaded asset | Only if linked to own `order_item.seller_id` | All (audited) | `404` |
 | Create / edit SKU, lead days, stock | Deny | Own `seller_id` SKUs only | All SKUs + moderate | `403` / `404` |
 | Update seller pickup pin & payout bank | Deny | Own `seller_id` (**MFA required** for bank) | All (audited) | `403` / `404` |

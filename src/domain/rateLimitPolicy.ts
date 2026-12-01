@@ -12,6 +12,7 @@ const policies: Record<string, RateLimitPolicy> = {
   '/api/payments/create-order': { limit: 15, windowSeconds: 300 },
   '/api/payments/verify': { limit: 25, windowSeconds: 600 },
   '/api/orders/create': { limit: 15, windowSeconds: 300 },
+  '/api/orders/cancel': { limit: 15, windowSeconds: 300 },
   '/api/orders/update-status': { limit: 30, windowSeconds: 300 },
   '/api/orders/seller': { limit: 30, windowSeconds: 300 },
   '/api/corporate-quotes/create': { limit: 10, windowSeconds: 600 },

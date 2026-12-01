@@ -18,7 +18,13 @@ export type PaymentRail =
   | 'RAZORPAY_EXPRESS'
   | 'COD';
 
-export type OrderStatus = 'CONFIRMED' | 'CRAFTING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+export type OrderStatus =
+  | 'PENDING_PAYMENT'
+  | 'CONFIRMED'
+  | 'CRAFTING'
+  | 'SHIPPED'
+  | 'DELIVERED'
+  | 'CANCELLED';
 
 export type ProductCategory =
   | 'Bouquets'
@@ -178,6 +184,7 @@ export interface ActorContext {
   roles: Role[];
   sellerApproved: boolean;
   emailVerified: boolean;
+  aal2?: boolean;
 }
 
 export interface UserProfileRecord {

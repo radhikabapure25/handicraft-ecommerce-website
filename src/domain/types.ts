@@ -250,6 +250,7 @@ export interface OrderRecord {
   estimatedDeliveryText: string;
   status: OrderStatus;
   createdAtLabel: string;
+  items?: CartLineItem[];
 }
 
 export interface CorporateQuoteRecord {

@@ -38,7 +38,7 @@ import type {
 } from "../domain/types";
 import { apiFetch } from "../lib/supabaseApi";
 
-interface CartDrawerProps {
+export interface CartDrawerProps {
   open: boolean;
   items: CartLineItem[];
   pincode: string;
@@ -52,6 +52,10 @@ interface CartDrawerProps {
   onClearCart: () => void;
   onOpenWorkspace: () => void;
   saturdayOffer: SaturdayOfferStatus;
+  fullPage?: boolean;
+  savedAddresses?: SavedAddress[];
+  onSelectAddress?: (address: SavedAddress) => void | Promise<void>;
+  onOrderConfirmed?: () => void;
 }
 
 interface PendingCheckoutContext {
@@ -79,6 +83,10 @@ export function CartDrawer({
   onClearCart,
   onOpenWorkspace,
   saturdayOffer,
+  fullPage = false,
+  savedAddresses = [],
+  onSelectAddress,
+  onOrderConfirmed,
 }: CartDrawerProps) {
   const {
     user,
@@ -240,6 +248,7 @@ export function CartDrawer({
         : paidRailLabel || null,
     );
     setConfirmedOrder(saved);
+    onOrderConfirmed?.();
     setGatewaySession(null);
     setPendingContext(null);
     onClearCart();
@@ -381,23 +390,27 @@ export function CartDrawer({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 bg-[#100D18]/65 flex justify-end"
+        className={fullPage
+          ? 'mx-auto w-full max-w-7xl px-4 py-7 text-[#211B2E] dark:text-[#F5F1FC] sm:px-6 lg:py-10'
+          : 'fixed inset-0 z-50 flex justify-end bg-[#100D18]/65'}
         role="dialog"
-        aria-modal="true"
-        aria-label="Shopping Bag and Checkout"
+        aria-modal={!fullPage}
+        aria-label={fullPage ? 'Checkout' : 'Shopping Bag and Checkout'}
         onClick={(e) => {
-          if (e.target === e.currentTarget) {
+          if (!fullPage && e.target === e.currentTarget) {
             setConfirmedOrder(null);
             setConfirmedPaymentBadge(null);
             onClose();
           }
         }}
       >
-        <div className="bg-white dark:bg-[#171224] w-full max-w-xl h-full flex flex-col shadow-2xl border-l border-[#E5DEF0] dark:border-[#32294A] text-[#211B2E] dark:text-[#F5F1FC]">
-          <div className="px-6 py-4 border-b border-[#E5DEF0] dark:border-[#32294A] flex items-center justify-between">
+        <div className={fullPage
+          ? 'grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-[#E5DEF0] bg-white text-[#211B2E] shadow-sm dark:border-[#32294A] dark:bg-[#171224] dark:text-[#F5F1FC] lg:grid-cols-12'
+          : 'flex h-full w-full max-w-xl flex-col border-l border-[#E5DEF0] bg-white text-[#211B2E] shadow-2xl dark:border-[#32294A] dark:bg-[#171224] dark:text-[#F5F1FC]'}>
+          <div className={`flex items-center justify-between border-b border-[#E5DEF0] px-6 py-4 dark:border-[#32294A] ${fullPage ? 'lg:col-span-12' : ''}`}>
             <div>
               <h2 className="font-display text-xl font-semibold text-[#211B2E] dark:text-[#F6F2FD]">
-                Your Gift Bag
+                {fullPage ? 'Secure Checkout' : 'Your Gift Bag'}
               </h2>
               <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4] tabular-nums">
                 {items.reduce((s, i) => s + i.quantity, 0)} items · GPay,
@@ -411,14 +424,14 @@ export function CartDrawer({
                 setConfirmedPaymentBadge(null);
                 onClose();
               }}
-              aria-label="Close shopping bag"
-              className="p-2 text-[#5A5268] dark:text-[#C7BDD9] hover:text-[#211B2E] dark:hover:text-white rounded-lg hover:bg-[#F3EFFA] dark:hover:bg-[#261F38] cursor-pointer"
+              aria-label={fullPage ? 'Return to cart' : 'Close shopping bag'}
+              className="cursor-pointer rounded-lg p-2 text-[#5A5268] hover:bg-[#F3EFFA] hover:text-[#211B2E] dark:text-[#C7BDD9] dark:hover:bg-[#261F38] dark:hover:text-white"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className={`space-y-4 p-5 ${fullPage ? 'lg:col-span-8' : 'flex-1 overflow-y-auto'}`}>
             {confirmedOrder ? (
               <div className="bg-[#F3EFFA] dark:bg-[#241D35] border border-[#D4C7EB] dark:border-[#3E3359] rounded-2xl p-6 space-y-4">
                 <div className="flex items-center gap-2.5 text-[#5E43A6] dark:text-[#C4AEFA]">
@@ -524,6 +537,13 @@ export function CartDrawer({
                     >
                       Sign in / Create Account
                     </button>
+                  </div>
+                )}
+
+                {fullPage && (
+                  <div className="flex items-center gap-2 rounded-lg bg-[#F3EFFA] px-3 py-2 text-xs font-semibold text-[#5E43A6] dark:bg-[#241D35] dark:text-[#C4AEFA]">
+                    <span className="grid h-5 w-5 place-items-center rounded-full bg-[#5E43A6] text-white">2</span>
+                    Review your items and delivery speed
                   </div>
                 )}
 
@@ -658,7 +678,7 @@ export function CartDrawer({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
-                        1. Where should we deliver?
+                        {fullPage ? '1. Delivery address' : '1. Where should we deliver?'}
                       </p>
                       {selectedAddress && (
                         <p className="mt-1 truncate text-xs text-[#5A5268] dark:text-[#BFB5D4]">
@@ -678,6 +698,22 @@ export function CartDrawer({
                       {selectedAddress ? "Change address" : "Choose address"}
                     </button>
                   </div>
+                  {fullPage && savedAddresses.length > 0 && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {savedAddresses.map((address) => (
+                        <button
+                          key={address.id}
+                          type="button"
+                          onClick={() => void onSelectAddress?.(address)}
+                          className={`rounded-lg border p-3 text-left text-xs ${selectedAddress?.id === address.id ? 'border-[#5E43A6] bg-[#F3EFFA] ring-1 ring-[#5E43A6] dark:border-[#B89FF6] dark:bg-[#241D35]' : 'border-[#E5DEF0] dark:border-[#3A3054]'}`}
+                        >
+                          <span className="block font-semibold">{address.label}{address.isDefault ? ' · Default' : ''}</span>
+                          <span className="mt-1 block text-[#5A5268] dark:text-[#BFB5D4]">{address.recipientName} · {address.areaStreet}, {address.pincode}</span>
+                          <span className="mt-1 block text-[#5E43A6] dark:text-[#C4AEFA]">{selectedAddress?.id === address.id ? 'Delivering here' : 'Deliver here'}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <PincodeChecker
                     pincode={pincode}
                     pinInfo={pinInfo}
@@ -691,6 +727,7 @@ export function CartDrawer({
                 {/* Mixed Cart Fulfillment Policy */}
                 {evaluation.isMixedCart && (
                   <div className="space-y-2.5 bg-[#F3EFFA] dark:bg-[#231B36] border border-[#E5DEF0] dark:border-[#3A3054] rounded-xl p-4">
+                    {fullPage && <p className="text-xs font-semibold text-[#5E43A6] dark:text-[#C4AEFA]">Delivery speed · Step 2</p>}
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
                       <Truck className="w-4 h-4 text-[#5E43A6] dark:text-[#B89FF6]" />
                       <span>
@@ -758,7 +795,7 @@ export function CartDrawer({
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
-                      2. How would you like to pay?
+                      {fullPage ? '3. Payment options' : '2. How would you like to pay?'}
                     </p>
                     <span className="text-[11px] text-[#5E43A6] dark:text-[#C4AEFA] font-medium">
                       GPay · PhonePe · Paytm · Cards · Razorpay
@@ -867,7 +904,7 @@ export function CartDrawer({
                       htmlFor="checkout-recipient"
                       className="block text-xs font-semibold text-[#211B2E] dark:text-[#F5F1FC] mb-1"
                     >
-                      3. Name of Person Receiving the Gift
+                      {fullPage ? 'Recipient name' : '3. Name of Person Receiving the Gift'}
                     </label>
                     <input
                       id="checkout-recipient"
@@ -891,7 +928,7 @@ export function CartDrawer({
           </div>
 
           {!confirmedOrder && items.length > 0 && (
-            <div className="p-5 border-t border-[#E5DEF0] dark:border-[#32294A] bg-[#FBF9FD] dark:bg-[#130F1F] space-y-3">
+            <div className={`space-y-3 border-t border-[#E5DEF0] bg-[#FBF9FD] p-5 dark:border-[#32294A] dark:bg-[#130F1F] ${fullPage ? 'lg:sticky lg:top-36 lg:col-span-4 lg:self-start lg:border-l' : ''}`}>
               <div className="space-y-1.5 text-xs">
                 <div className="flex justify-between text-[#5A5268] dark:text-[#BFB5D4]">
                   <span>Gift Total</span>
@@ -954,6 +991,7 @@ export function CartDrawer({
       {/* Multi-Option Indian Payment Gateway Modal */}
       <PaymentGatewayModal
         session={gatewaySession}
+        presentation={fullPage ? 'inline' : 'modal'}
         customerName={pendingContext?.buyerName || customerName || "Customer"}
         customerEmail={profile?.email || user?.email || credentialUser?.email || undefined}
         customerPhone={selectedAddress?.phone || profile?.phone || user?.phone || credentialUser?.phone}

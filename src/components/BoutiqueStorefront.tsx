@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
@@ -28,6 +28,11 @@ interface BoutiqueStorefrontProps {
   products: Product[];
   pincode: string;
   pinInfo: PinCodeServiceability | null;
+  searchQuery: string;
+  selectedCategory: 'All' | ProductCategory;
+  searchRevision: number;
+  onSearchQueryChange: (value: string) => void;
+  onSelectCategory: (category: 'All' | ProductCategory) => void;
   onPincodeChecked: (pincode: string, info: PinCodeServiceability) => void;
   onSelectProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
@@ -83,6 +88,11 @@ export function BoutiqueStorefront({
   products,
   pincode,
   pinInfo,
+  searchQuery,
+  selectedCategory,
+  searchRevision,
+  onSearchQueryChange,
+  onSelectCategory,
   onPincodeChecked,
   onSelectProduct,
   onQuickAdd,
@@ -94,16 +104,27 @@ export function BoutiqueStorefront({
   onOpenArtisanMap,
   onOpenConcierge,
 }: BoutiqueStorefrontProps) {
-  const [selectedCategory, setSelectedCategory] = useState<'All' | ProductCategory>('All');
   const [fulfillmentFilter, setFulfillmentFilter] = useState<'ALL' | FulfillmentType>('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [customizableOnly, setCustomizableOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<'FEATURED' | 'PRICE_ASC' | 'PRICE_DESC' | 'RATING'>('FEATURED');
+  const [appliedSearchRevision, setAppliedSearchRevision] = useState(searchRevision);
+
+  useEffect(() => {
+    if (appliedSearchRevision !== searchRevision) {
+      setAppliedSearchRevision(searchRevision);
+      setFulfillmentFilter('ALL');
+      setCustomizableOnly(false);
+      setSortBy('FEATURED');
+    }
+  }, [appliedSearchRevision, searchRevision]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return products.filter((p) => {
+    const filtered = products.filter((p) => {
       if (!p.active) return false;
       if (selectedCategory !== 'All' && p.category !== selectedCategory) return false;
       if (fulfillmentFilter !== 'ALL' && p.fulfillmentType !== fulfillmentFilter) return false;
+      if (customizableOnly && !p.isCustomizable) return false;
       if (
         q &&
         !p.title.toLowerCase().includes(q) &&
@@ -114,7 +135,11 @@ export function BoutiqueStorefront({
       }
       return true;
     });
-  }, [products, selectedCategory, fulfillmentFilter, searchQuery]);
+    if (sortBy === 'PRICE_ASC') return filtered.sort((a, b) => a.variants[0].priceInr - b.variants[0].priceInr);
+    if (sortBy === 'PRICE_DESC') return filtered.sort((a, b) => b.variants[0].priceInr - a.variants[0].priceInr);
+    if (sortBy === 'RATING') return filtered.sort((a, b) => b.rating - a.rating);
+    return filtered;
+  }, [products, selectedCategory, fulfillmentFilter, searchQuery, customizableOnly, sortBy]);
 
   return (
     <div className="bg-[#FBF9FD] dark:bg-[#100D18] transition-colors duration-300">
@@ -269,7 +294,7 @@ export function BoutiqueStorefront({
                 id="catalog-search"
                 type="search"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => onSearchQueryChange(e.target.value)}
                 placeholder="Search bouquets, mugs, frames…"
                 className="pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#32294A] rounded-lg text-[#211B2E] dark:text-[#F5F1FC] placeholder:text-[#8E859E] dark:placeholder:text-[#8D81A8] focus:outline-none focus:border-[#5E43A6] dark:focus:border-[#A98EF0] w-64"
               />
@@ -280,7 +305,7 @@ export function BoutiqueStorefront({
               {(
                 [
                   { id: 'ALL', label: 'All' },
-                  { id: 'READY_TO_SHIP', label: 'Ready (1d)' },
+                  { id: 'READY_TO_SHIP', label: 'Ready to Ship (1d)' },
                   { id: 'MADE_TO_ORDER', label: 'Made to Order' },
                 ] as const
               ).map((tab) => (
@@ -301,6 +326,38 @@ export function BoutiqueStorefront({
           </div>
         </div>
 
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5DEF0] bg-white px-4 py-3 dark:border-[#2E2642] dark:bg-[#1A1527]">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-xs font-medium">
+              Sort by
+              <select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="rounded-md border border-[#E5DEF0] bg-white px-2.5 py-2 text-xs dark:border-[#3A3054] dark:bg-[#130F1F]">
+                <option value="FEATURED">Featured</option>
+                <option value="PRICE_ASC">Price: Low to High</option>
+                <option value="PRICE_DESC">Price: High to Low</option>
+                <option value="RATING">Top Rated</option>
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-medium">
+              <input type="checkbox" checked={customizableOnly} onChange={(event) => setCustomizableOnly(event.target.checked)} className="accent-[#5E43A6]" />
+              Customizable Only
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-[#5A5268] dark:text-[#BFB5D4]">Showing {filteredProducts.length} of {products.filter((product) => product.active).length} handcrafted gifts</span>
+            {(searchQuery || selectedCategory !== 'All' || fulfillmentFilter !== 'ALL' || customizableOnly || sortBy !== 'FEATURED') && (
+              <button type="button" onClick={() => {
+                onSearchQueryChange('');
+                onSelectCategory('All');
+                setFulfillmentFilter('ALL');
+                setCustomizableOnly(false);
+                setSortBy('FEATURED');
+              }} className="text-xs font-semibold text-[#5E43A6] hover:underline dark:text-[#C4AEFA]">
+                Clear Filters
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Category Filter Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-3 mb-8 border-b border-[#E5DEF0] dark:border-[#2E2642]">
           {CATEGORIES.map((category) => {
@@ -312,7 +369,7 @@ export function BoutiqueStorefront({
               <button
                 key={category.id}
                 type="button"
-                onClick={() => setSelectedCategory(category.id)}
+                onClick={() => onSelectCategory(category.id)}
                 className={`px-3.5 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   selectedCategory === category.id
                     ? 'bg-[#5E43A6] text-white'
@@ -345,9 +402,11 @@ export function BoutiqueStorefront({
             <button
               type="button"
               onClick={() => {
-                setSelectedCategory('All');
+                onSelectCategory('All');
                 setFulfillmentFilter('ALL');
-                setSearchQuery('');
+                onSearchQueryChange('');
+                setCustomizableOnly(false);
+                setSortBy('FEATURED');
               }}
               className="px-4 py-2 text-sm font-medium bg-[#5E43A6] text-white rounded-lg hover:bg-[#4B338C] cursor-pointer"
             >
@@ -365,7 +424,10 @@ export function BoutiqueStorefront({
                 >
                   <button
                     type="button"
-                    onClick={() => onToggleWishlist(product.id)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onToggleWishlist(product.id);
+                    }}
                     aria-label={
                       wishlistIds.includes(product.id)
                         ? `Remove ${product.title} from wishlist`
@@ -453,7 +515,10 @@ export function BoutiqueStorefront({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => onQuickAdd(product)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onQuickAdd(product);
+                          }}
                           className="px-4 py-2 text-xs font-medium bg-[#211B2E] dark:bg-[#7A5CD6] text-white rounded-lg hover:bg-[#5E43A6] dark:hover:bg-[#6A4DC4] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Add to Bag

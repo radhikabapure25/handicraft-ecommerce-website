@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MapPin, Truck, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { addDaysAndFormat, isValidIndianPincode } from '../domain/commerce';
 import type { PinCodeServiceability } from '../domain/types';
@@ -24,6 +24,10 @@ export function PincodeChecker({
   const [input, setInput] = useState(pincode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setInput(pincode);
+  }, [pincode]);
 
   const handleCheck = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();

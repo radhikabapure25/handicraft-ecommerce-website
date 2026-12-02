@@ -6,7 +6,9 @@ import {
   LogOut,
   MapPin,
   Package,
+  Printer,
   PlusCircle,
+  ShoppingBag,
   Shield,
   Store,
   User,
@@ -38,6 +40,7 @@ interface MultiRoleWorkspaceProps {
   onOpenAddressManager: () => void;
   onSetDefaultAddress: (addressId: string) => Promise<void>;
   onDeleteAddress: (addressId: string) => Promise<void>;
+  onBuyAgain: (order: OrderRecord) => void;
 }
 
 export function MultiRoleWorkspace({
@@ -48,6 +51,7 @@ export function MultiRoleWorkspace({
   onOpenAddressManager,
   onSetDefaultAddress,
   onDeleteAddress,
+  onBuyAgain,
 }: MultiRoleWorkspaceProps) {
   const {
     user,
@@ -102,6 +106,7 @@ export function MultiRoleWorkspace({
     isError: boolean;
   } | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
+  const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
   const [profileName, setProfileName] = useState(profile?.displayName ?? '');
   const [profilePhone, setProfilePhone] = useState(profile?.phone?.replace(/^\+91/, '') ?? '');
   const [profileStatus, setProfileStatus] = useState<string | null>(null);
@@ -496,47 +501,67 @@ export function MultiRoleWorkspace({
               </div>
             ) : (
               <div className="space-y-3">
-                {orders.map((order) => (
-                  <div
-                    key={order.id}
-                    className="bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#2E2642] rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#5A5268] dark:text-[#BFB5D4]">
-                        <span className="font-mono font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
-                          {order.orderNumber}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{order.createdAtLabel}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-semibold text-[#5E43A6] dark:text-[#C4AEFA]">{order.status}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>PIN {order.destPincode}</span>
+                {orders.map((order) => {
+                  const stages: OrderStatus[] = ['CONFIRMED', 'CRAFTING', 'SHIPPED', 'DELIVERED'];
+                  const activeStage = stages.indexOf(order.status);
+                  return (
+                    <article key={order.id} className="overflow-hidden rounded-xl border border-[#E5DEF0] bg-white dark:border-[#2E2642] dark:bg-[#1A1527]">
+                      <div className="grid gap-3 border-b border-[#E5DEF0] bg-[#F3EFFA] p-4 text-xs dark:border-[#32294A] dark:bg-[#241D35] sm:grid-cols-2 lg:grid-cols-4">
+                        <div><p className="text-[10px] font-semibold uppercase tracking-wide text-[#5A5268] dark:text-[#BFB5D4]">Order Placed</p><p className="mt-1 font-semibold">{order.createdAtLabel}</p></div>
+                        <div><p className="text-[10px] font-semibold uppercase tracking-wide text-[#5A5268] dark:text-[#BFB5D4]">Total</p><p className="mt-1 font-semibold">{formatInr(order.totalInr)}</p></div>
+                        <div><p className="text-[10px] font-semibold uppercase tracking-wide text-[#5A5268] dark:text-[#BFB5D4]">Ship To</p><p className="mt-1 font-semibold">{order.customerName} · PIN {order.destPincode}</p></div>
+                        <div className="flex items-end justify-between gap-2"><div><p className="text-[10px] font-semibold uppercase tracking-wide text-[#5A5268] dark:text-[#BFB5D4]">Order #</p><p className="mt-1 font-mono font-semibold">{order.orderNumber}</p></div><button type="button" onClick={() => setInvoiceOrder(order)} className="shrink-0 rounded-md border border-[#D4C7EB] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#5E43A6] hover:bg-[#F3EFFA] dark:border-[#433563] dark:bg-[#1A1527] dark:text-[#C4AEFA]">View Invoice</button></div>
                       </div>
-                      <p className="text-sm font-medium text-[#211B2E] dark:text-[#F5F1FC]">{order.itemSummary}</p>
-                      <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4]">
-                        {order.estimatedDeliveryText} · Paid {formatInr(order.upfrontPaidInr)}
-                        {order.codBalanceInr > 0 ? `, Cash on Delivery ${formatInr(order.codBalanceInr)}` : ''}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="font-mono text-base font-semibold tabular-nums text-[#211B2E] dark:text-[#F5F1FC]">
-                        {formatInr(order.totalInr)}
-                      </span>
-                      {mayCancelOrder(order) && (
-                        <button
-                          type="button"
-                          disabled={cancellingOrderId === order.id}
-                          onClick={() => void handleCancelOrder(order)}
-                          className="px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                        >
-                          {cancellingOrderId === order.id ? 'Cancelling…' : 'Cancel Order'}
-                        </button>
-                      )}
-                    </div>
+                      <div className="p-4 sm:p-5">
+                        <p className="text-sm font-medium">{order.itemSummary}</p>
+                        <p className="mt-1 text-xs text-[#5A5268] dark:text-[#BFB5D4]">
+                          {order.estimatedDeliveryText} · Paid {formatInr(order.upfrontPaidInr)}
+                          {order.codBalanceInr > 0 ? ` · ${formatInr(order.codBalanceInr)} due on delivery` : ''}
+                        </p>
+                        {order.status === 'CANCELLED' ? (
+                          <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">This order was cancelled.</div>
+                        ) : (
+                          <ol aria-label={`Order progress: ${order.status}`} className="mt-5 grid grid-cols-4 gap-1">
+                            {['Confirmed', 'Crafting', 'Shipped', 'Delivered'].map((label, index) => {
+                              const complete = activeStage >= index;
+                              return <li key={label} className={`relative border-t-2 pt-2 text-[10px] font-medium sm:text-xs ${complete ? 'border-[#5E43A6] text-[#5E43A6] dark:border-[#B89FF6] dark:text-[#C4AEFA]' : 'border-[#E5DEF0] text-[#8E859E] dark:border-[#3A3054]'}`}><span className={`absolute -top-[5px] left-0 h-2 w-2 rounded-full ${complete ? 'bg-[#5E43A6] dark:bg-[#B89FF6]' : 'bg-[#D4C7EB] dark:bg-[#3A3054]'}`} />{label}</li>;
+                            })}
+                          </ol>
+                        )}
+                        <div className="mt-4 flex flex-wrap items-center gap-2">
+                          <button type="button" disabled={!order.items?.length} onClick={() => onBuyAgain(order)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#5E43A6] px-3 py-2 text-xs font-semibold text-white hover:bg-[#4B338C] disabled:cursor-not-allowed disabled:opacity-50"><ShoppingBag className="h-3.5 w-3.5" />Buy it Again</button>
+                          {mayCancelOrder(order) && (
+                            <button type="button" disabled={cancellingOrderId === order.id} onClick={() => void handleCancelOrder(order)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-950/40">
+                              {cancellingOrderId === order.id ? 'Cancelling…' : 'Cancel Order'}
+                            </button>
+                          )}
+                          {!order.items?.length && <span className="text-[11px] text-[#8E859E]">Item details are unavailable for reorder.</span>}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+            {invoiceOrder && (
+              <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#100D18]/70 p-4" role="dialog" aria-modal="true" aria-label={`Invoice for order ${invoiceOrder.orderNumber}`} onClick={(event) => { if (event.target === event.currentTarget) setInvoiceOrder(null); }}>
+                <section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E5DEF0] bg-white p-6 text-[#211B2E] shadow-2xl dark:border-[#32294A] dark:bg-[#171224] dark:text-[#F5F1FC]">
+                  <div className="flex items-start justify-between gap-4">
+                    <div><p className="text-xs font-semibold uppercase tracking-wide text-[#5E43A6] dark:text-[#C4AEFA]">Handicraft India · Invoice</p><h3 className="mt-1 font-display text-2xl font-semibold">Order {invoiceOrder.orderNumber}</h3><p className="mt-1 text-xs text-[#5A5268] dark:text-[#BFB5D4]">Placed {invoiceOrder.createdAtLabel} · Ship to {invoiceOrder.customerName}, PIN {invoiceOrder.destPincode}</p></div>
+                    <button type="button" onClick={() => setInvoiceOrder(null)} aria-label="Close invoice" className="rounded-md px-2 py-1 text-[#5A5268] hover:bg-[#F3EFFA] dark:hover:bg-[#241D35]">Close</button>
                   </div>
-                ))}
+                  <div className="mt-5 divide-y divide-[#E5DEF0] border-y border-[#E5DEF0] dark:divide-[#32294A] dark:border-[#32294A]">
+                    {invoiceOrder.items?.length ? invoiceOrder.items.map((item) => (
+                      <div key={item.compositeKey} className="flex justify-between gap-4 py-3 text-sm"><span>{item.title} · {item.variantLabel} × {item.quantity}</span><span className="font-mono">{formatInr(item.unitPriceInr * item.quantity)}</span></div>
+                    )) : <p className="py-3 text-sm">{invoiceOrder.itemSummary}</p>}
+                  </div>
+                  <div className="mt-4 space-y-2 text-sm">
+                    <div className="flex justify-between"><span>Total</span><strong>{formatInr(invoiceOrder.totalInr)}</strong></div>
+                    <div className="flex justify-between"><span>Payment</span><span>{invoiceOrder.paymentMethod.replaceAll('_', ' ')} · Paid {formatInr(invoiceOrder.upfrontPaidInr)}{invoiceOrder.codBalanceInr > 0 ? ` · ${formatInr(invoiceOrder.codBalanceInr)} due on delivery` : ''}</span></div>
+                    <p className="pt-2 text-xs text-[#5A5268] dark:text-[#BFB5D4]">Prices include applicable taxes as shown at checkout. Thank you for supporting independent Indian artisans.</p>
+                  </div>
+                  <button type="button" onClick={() => window.print()} className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#5E43A6] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#4B338C] print:hidden"><Printer className="h-4 w-4" />Print Invoice</button>
+                </section>
               </div>
             )}
           </div>

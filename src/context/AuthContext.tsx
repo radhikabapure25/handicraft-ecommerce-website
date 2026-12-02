@@ -1,10 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { DEFAULT_STORE_POLICY } from '../domain/catalog';
+import { DEFAULT_STORE_POLICY, INITIAL_CATALOG } from '../domain/catalog';
+import { computeCompositeCartKey } from '../domain/commerce';
 import { normalizeAuthIdentifier } from '../domain/paymentRails';
 import type {
   CorporateQuoteRecord,
   CartLineItem,
+  CustomizationPayload,
   OrderRecord,
   OrderStatus,
   Product,
@@ -148,7 +150,11 @@ function toIdentity(authUser: User): AuthIdentity {
   };
 }
 
-function toOrderRecord(rowValue: unknown, sellerIds: string[] = []): OrderRecord {
+function toOrderRecord(
+  rowValue: unknown,
+  sellerIds: string[] = [],
+  items?: CartLineItem[],
+): OrderRecord {
   const row = asRecord(rowValue);
   const upfrontPaidInr = asNumber(row.upfront_paid_paise) / 100;
   const codBalanceInr = asNumber(row.cod_balance_paise) / 100;
@@ -174,7 +180,32 @@ function toOrderRecord(rowValue: unknown, sellerIds: string[] = []): OrderRecord
     estimatedDeliveryText: asString(row.estimated_delivery_text),
     status: (row.status as OrderStatus) || 'CONFIRMED',
     createdAtLabel: displayDate(row.created_at, { day: 'numeric', month: 'short', year: 'numeric' }),
+    ...(items ? { items } : {}),
   };
+}
+
+function toCustomizationPayload(value: unknown): CustomizationPayload {
+  const row = asRecord(value);
+  const textFields = [
+    'engravingText',
+    'giftNote',
+    'ribbonColor',
+    'boxShape',
+    'boxArt',
+    'boxTitle',
+    'boxSubtitle',
+    'uploadedPhotoName',
+    'uploadedPhotoStoragePath',
+  ] as const;
+  const payload: CustomizationPayload = {};
+  for (const field of textFields) {
+    if (typeof row[field] === 'string') payload[field] = row[field];
+  }
+  return payload;
+}
+
+function relationRecord(value: unknown): Record<string, unknown> {
+  return asRecord(Array.isArray(value) ? value[0] : value);
 }
 
 async function postApi<T>(path: string, body: unknown): Promise<T> {
@@ -371,29 +402,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const orderIds = orderRows.map((row) => asString(asRecord(row).id)).filter(Boolean);
-      let sellerIdsByOrder = new Map<string, string[]>();
+      const sellerIdsByOrder = new Map<string, string[]>();
+      const orderItemsByOrder = new Map<string, unknown[]>();
       if (orderIds.length > 0 && !isApprovedSeller) {
         const { data: itemRows, error } = await supabase
           .from('order_items')
-          .select('order_id,seller_id')
+          .select('order_id,seller_id,product_id,variant_id,gift_box_group_id,fulfillment_type_snapshot,crafting_lead_days_snapshot,customization_payload,unit_price_paise,quantity,products(slug),product_variants(label,weight_grams)')
           .in('order_id', orderIds);
         if (error) throw error;
-        sellerIdsByOrder = new Map();
         for (const item of itemRows ?? []) {
           const row = asRecord(item);
           const orderId = asString(row.order_id);
           const sellerId = asString(row.seller_id);
           if (!orderId || !sellerId) continue;
           sellerIdsByOrder.set(orderId, [...(sellerIdsByOrder.get(orderId) ?? []), sellerId]);
+          orderItemsByOrder.set(orderId, [...(orderItemsByOrder.get(orderId) ?? []), item]);
         }
       }
-      setOrders(
-        orderRows.map((row) => {
-          const orderId = asString(asRecord(row).id);
-          const sellerIds = sellerIdsByOrder.get(orderId) ?? [];
-          return toOrderRecord(row, [...new Set(sellerIds)]);
-        })
-      );
 
       let quoteQuery = supabase
         .from('corporate_quotes')
@@ -479,13 +504,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ] as const;
         })
       );
-      setSellerProducts(
-        (productRows ?? []).map((value) => {
+      const loadedSellerProducts = (productRows ?? []).map((value) => {
           const row = asRecord(value);
           const id = asString(row.id);
           const seller = sellersByProfileId.get(asString(row.seller_id));
           const rawGallery = Array.isArray(row.gallery_images) ? row.gallery_images : [];
           const customization = asRecord(row.customization_schema);
+          const fulfillmentType: Product['fulfillmentType'] =
+            row.fulfillment_type === 'MADE_TO_ORDER' ? 'MADE_TO_ORDER' : 'READY_TO_SHIP';
           return {
             id,
             slug: asString(row.slug, id),
@@ -498,7 +524,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             category: asString(row.category) as Product['category'],
             imageUrl: asString(row.image_url),
             galleryImages: rawGallery.filter((item): item is string => typeof item === 'string'),
-            fulfillmentType: row.fulfillment_type === 'MADE_TO_ORDER' ? 'MADE_TO_ORDER' : 'READY_TO_SHIP',
+            fulfillmentType,
             craftingLeadDays: asNumber(row.crafting_lead_days),
             giftBoxEligible: Boolean(row.gift_box_eligible),
             giftBoxSizeSlot: asString(row.gift_box_size_slot, 'SMALL') as Product['giftBoxSizeSlot'],
@@ -510,7 +536,65 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             reviewCount: asNumber(row.review_count),
             active: Boolean(row.active),
           };
-        })
+        });
+      setSellerProducts(loadedSellerProducts);
+
+      const productsBySlug = new Map(
+        [...INITIAL_CATALOG, ...loadedSellerProducts].map((product) => [product.slug, product]),
+      );
+      const productsById = new Map(loadedSellerProducts.map((product) => [product.id, product]));
+      const hydratedItemsByOrder = new Map<string, CartLineItem[]>();
+      for (const [orderId, rows] of orderItemsByOrder) {
+        const hydratedItems: CartLineItem[] = [];
+        for (const itemValue of rows) {
+          const item = asRecord(itemValue);
+          const databaseProductId = asString(item.product_id);
+          const productSlug = asString(relationRecord(item.products).slug);
+          const product = (productSlug ? productsBySlug.get(productSlug) : undefined)
+            ?? productsById.get(databaseProductId);
+          const variantRow = relationRecord(item.product_variants);
+          const variantLabel = asString(variantRow.label);
+          const variant = product?.variants.find((candidate) => candidate.label === variantLabel)
+            ?? product?.variants.find((candidate) => candidate.id === asString(item.variant_id));
+          if (!product || !variant) continue;
+
+          const customizationPayload = toCustomizationPayload(item.customization_payload);
+          const giftBoxGroupId = typeof item.gift_box_group_id === 'string'
+            ? item.gift_box_group_id
+            : null;
+          hydratedItems.push({
+            compositeKey: computeCompositeCartKey(product.id, variant.id, customizationPayload, giftBoxGroupId),
+            productId: product.id,
+            variantId: variant.id,
+            variantLabel: variant.label,
+            title: product.title,
+            imageUrl: product.imageUrl,
+            sellerId: product.sellerId,
+            sellerName: product.sellerName,
+            unitPriceInr: asNumber(item.unit_price_paise) / 100,
+            weightGrams: asNumber(variantRow.weight_grams, variant.weightGrams),
+            quantity: Math.max(1, asNumber(item.quantity, 1)),
+            fulfillmentType: item.fulfillment_type_snapshot === 'MADE_TO_ORDER' ? 'MADE_TO_ORDER' : 'READY_TO_SHIP',
+            craftingLeadDays: asNumber(item.crafting_lead_days_snapshot),
+            isCustomizable: product.isCustomizable,
+            giftBoxGroupId,
+            customizationPayload,
+          });
+        }
+        if (hydratedItems.length === rows.length && hydratedItems.length > 0) {
+          hydratedItemsByOrder.set(orderId, hydratedItems);
+        }
+      }
+
+      setOrders(
+        orderRows.map((row) => {
+          const orderId = asString(asRecord(row).id);
+          return toOrderRecord(
+            row,
+            [...new Set(sellerIdsByOrder.get(orderId) ?? [])],
+            hydratedItemsByOrder.get(orderId),
+          );
+        }),
       );
 
       if (isAdmin) {

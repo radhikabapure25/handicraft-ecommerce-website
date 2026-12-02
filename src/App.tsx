@@ -1,12 +1,15 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Heart, Moon, ShoppingBag, Sun, UserCircle2, X } from "lucide-react";
 import { INITIAL_CATALOG } from "./domain/catalog";
 import { computeCompositeCartKey } from "./domain/commerce";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { BoutiqueStorefront } from "./components/BoutiqueStorefront";
-import { ProductDetailModal } from "./components/ProductDetailModal";
 import { CartDrawer } from "./components/CartDrawer";
+import { CartPage } from "./components/CartPage";
+import { CheckoutPage } from "./components/CheckoutPage";
+import { ProductDetailPage } from "./components/ProductDetailPage";
+import { StoreHeader } from "./components/StoreHeader";
 import { GeminiConciergeDrawer } from "./components/GeminiConciergeDrawer";
 import { AuthModal } from "./components/AuthModal";
 import { NotificationCenter } from "./components/NotificationCenter";
@@ -20,7 +23,9 @@ import type {
   CartLineItem,
   PinCodeServiceability,
   Product,
+  ProductCategory,
   SavedAddress,
+  OrderRecord,
 } from "./domain/types";
 
 const GiftBox3DStudio = lazy(() =>
@@ -67,7 +72,49 @@ type ActiveRoute =
   | "docs"
   | "corporate"
   | "maps"
-  | "workspace";
+  | "workspace"
+  | "pdp"
+  | "cart"
+  | "checkout";
+
+type CatalogCategory = 'All' | ProductCategory;
+
+function routeFromPath(pathname: string): { route: ActiveRoute; slug?: string } {
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (path === '/') return { route: 'boutique' };
+  if (path.startsWith('/product/')) {
+    try {
+      return { route: 'pdp', slug: decodeURIComponent(path.slice('/product/'.length)) };
+    } catch {
+      return { route: 'boutique' };
+    }
+  }
+  const routes: Record<string, ActiveRoute> = {
+    '/cart': 'cart',
+    '/checkout': 'checkout',
+    '/orders': 'workspace',
+    '/studio': 'studio',
+    '/offers': 'offer',
+    '/journal': 'blog',
+    '/corporate': 'corporate',
+    '/map': 'maps',
+    '/docs': 'docs',
+  };
+  return routes[path] ? { route: routes[path] } : { route: 'boutique' };
+}
+
+const ROUTE_PATHS: Record<Exclude<ActiveRoute, 'pdp'>, string> = {
+  boutique: '/',
+  cart: '/cart',
+  checkout: '/checkout',
+  workspace: '/orders',
+  studio: '/studio',
+  offer: '/offers',
+  blog: '/journal',
+  corporate: '/corporate',
+  maps: '/map',
+  docs: '/docs',
+};
 
 function addressFromRow(value: unknown): SavedAddress {
   const row = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -113,15 +160,68 @@ function addressToRow(address: SavedAddress, userId: string) {
 }
 
 function HandicraftAppShell() {
-  const { isAuthenticated, authReady, profile, sellerProducts, openAuthModal } = useAuth();
-  const [route, setRoute] = useState<ActiveRoute>("boutique");
+  const {
+    user,
+    credentialUser,
+    isAuthenticated,
+    authReady,
+    profile,
+    setActiveWorkspaceRole,
+    sellerProducts,
+    storePolicy,
+    openAuthModal,
+  } = useAuth();
+  const [initialLocation] = useState(() => routeFromPath(window.location.pathname));
+  const [route, setRouteState] = useState<ActiveRoute>(initialLocation.route);
+  const [routeSlug, setRouteSlug] = useState<string | null>(initialLocation.slug ?? null);
+  const [checkoutComplete, setCheckoutComplete] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState<CatalogCategory>('All');
+  const [catalogSearchRevision, setCatalogSearchRevision] = useState(0);
+  const roles = profile?.roles ?? [];
+
+  const applyLocation = useCallback((pathname: string) => {
+    const resolved = routeFromPath(pathname);
+    setRouteState(resolved.route);
+    setRouteSlug(resolved.slug ?? null);
+    if (resolved.route !== 'checkout') setCheckoutComplete(false);
+    if (resolved.route === 'workspace' && roles.includes('CUSTOMER')) {
+      setActiveWorkspaceRole('CUSTOMER');
+    }
+    if (resolved.route === 'boutique' && pathname !== '/') {
+      window.history.replaceState(null, '', '/');
+    }
+  }, [roles, setActiveWorkspaceRole]);
+
+  const navigateToPath = useCallback((path: string, replace = false) => {
+    if (replace) window.history.replaceState(null, '', path);
+    else if (window.location.pathname !== path) window.history.pushState(null, '', path);
+    applyLocation(path);
+  }, [applyLocation]);
+
+  const navigateToRoute = useCallback((nextRoute: Exclude<ActiveRoute, 'pdp'>) => {
+    navigateToPath(ROUTE_PATHS[nextRoute]);
+  }, [navigateToPath]);
+  const setRoute = (nextRoute: Exclude<ActiveRoute, 'pdp'>) => {
+    navigateToRoute(nextRoute);
+  };
+
+  useEffect(() => {
+    const onPopState = () => applyLocation(window.location.pathname);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [applyLocation]);
+
+  useEffect(() => {
+    applyLocation(window.location.pathname);
+  }, [applyLocation]);
 
   // Always land at the top of the page when switching routes
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "auto" });
-  }, [route]);
+  }, [route, routeSlug]);
 
   // Dark mode state persisted in localStorage (vignette removed per user request)
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -438,8 +538,12 @@ function HandicraftAppShell() {
 
   const handleOpenProductBySlug = (slug: string) => {
     const match = allProducts.find((p) => p.slug === slug);
-    setRoute("boutique");
-    if (match) setSelectedProduct(match);
+    if (!match) {
+      navigateToPath('/', true);
+      return;
+    }
+    setSelectedProduct(match);
+    navigateToPath(`/product/${encodeURIComponent(match.slug)}`);
   };
 
   // Combine the curated catalog with seller products loaded from Supabase
@@ -451,6 +555,28 @@ function HandicraftAppShell() {
     }
     return merged;
   }, [sellerProducts]);
+
+  useEffect(() => {
+    if (route !== 'pdp' || !routeSlug) return;
+    const match = allProducts.find((product) => product.slug === routeSlug);
+    if (match) {
+      setSelectedProduct(match);
+      return;
+    }
+    if (authReady) navigateToPath('/', true);
+  }, [allProducts, authReady, route, routeSlug]);
+
+  useEffect(() => {
+    if (route === 'workspace' && roles.includes('CUSTOMER')) {
+      setActiveWorkspaceRole('CUSTOMER');
+    }
+  }, [route, roles, setActiveWorkspaceRole]);
+
+  useEffect(() => {
+    if (route === 'checkout' && cartItems.length === 0 && !checkoutComplete) {
+      navigateToRoute('cart');
+    }
+  }, [cartItems.length, checkoutComplete, navigateToRoute, route]);
 
   useEffect(() => {
     try {
@@ -552,7 +678,7 @@ function HandicraftAppShell() {
     [cartItems],
   );
 
-  const upsertCartItems = (incoming: CartLineItem[]) => {
+  const upsertCartItems = (incoming: CartLineItem[], openDrawer = true) => {
     setCartItems((prev) => {
       const next = [...prev];
       for (const item of incoming) {
@@ -568,7 +694,18 @@ function HandicraftAppShell() {
       }
       return next;
     });
-    setCartOpen(true);
+    if (openDrawer) setCartOpen(true);
+  };
+
+  const addItemsForBuyNow = (item: CartLineItem) => {
+    upsertCartItems([item], false);
+    navigateToRoute('checkout');
+  };
+
+  const handleBuyAgain = (order: OrderRecord) => {
+    if (!order.items?.length) return;
+    upsertCartItems(order.items, false);
+    navigateToRoute('cart');
   };
 
   const handleQuickAdd = (product: Product) => {
@@ -679,8 +816,32 @@ function HandicraftAppShell() {
         </div>
       )}
 
+      <StoreHeader
+        products={allProducts}
+        profileName={profile?.displayName || user?.displayName || credentialUser?.displayName}
+        isAuthenticated={isAuthenticated}
+        selectedAddress={selectedAddress}
+        pincode={pincode}
+        city={pinInfo?.city}
+        wishlistCount={wishlistIds.length}
+        cartCount={totalBagCount}
+        darkMode={darkMode}
+        saturdayOffer={saturdayOffer}
+        onNavigate={navigateToPath}
+        onSelectCategory={setCatalogCategory}
+        onSearchSubmit={(query, category) => {
+          setCatalogSearch(query);
+          setCatalogCategory(category);
+          setCatalogSearchRevision((revision) => revision + 1);
+        }}
+        onOpenAddressManager={() => setAddressManagerOpen(true)}
+        onOpenAuth={openAuthModal}
+        onOpenWishlist={() => setWishlistOpen(true)}
+        onToggleTheme={() => setDarkMode((value) => !value)}
+      />
+
       {/* Clean Single-Row 3-Zone Header (5 Shopper Links — Technical Docs in Footer & Admin) */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#151022]/95 border-b border-[#E5DEF0] dark:border-[#2E2642] transition-colors duration-300">
+      <header className="hidden">
         <div className="max-w-7xl mx-auto px-2 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           {/* Zone 1: Single-line Wordmark */}
           <a
@@ -868,11 +1029,19 @@ function HandicraftAppShell() {
             products={allProducts}
             pincode={pincode}
             pinInfo={pinInfo}
+            searchQuery={catalogSearch}
+            selectedCategory={catalogCategory}
+            searchRevision={catalogSearchRevision}
+            onSearchQueryChange={setCatalogSearch}
+            onSelectCategory={setCatalogCategory}
             onPincodeChecked={(pin, info) => {
               setPincode(pin);
               setPinInfo(info);
             }}
-            onSelectProduct={(product) => setSelectedProduct(product)}
+            onSelectProduct={(product) => {
+              setSelectedProduct(product);
+              navigateToPath(`/product/${encodeURIComponent(product.slug)}`);
+            }}
             onQuickAdd={handleQuickAdd}
             wishlistIds={wishlistIds}
             onToggleWishlist={handleToggleWishlist}
@@ -921,6 +1090,68 @@ function HandicraftAppShell() {
 
         {route === "maps" && <ArtisanMapView />}
 
+        {route === "pdp" && selectedProduct && (
+          <ProductDetailPage
+            product={selectedProduct}
+            pincode={pincode}
+            pinInfo={pinInfo}
+            saturdayOffer={saturdayOffer}
+            wishlistIds={wishlistIds}
+            onPincodeChecked={(pin, info) => {
+              setPincode(pin);
+              setPinInfo(info);
+            }}
+            onToggleWishlist={handleToggleWishlist}
+            onAddToCart={(item) => upsertCartItems([item], false)}
+            onBuyNow={addItemsForBuyNow}
+            onBackToShop={() => navigateToRoute('boutique')}
+            onGoToCart={() => navigateToRoute('cart')}
+          />
+        )}
+
+        {route === "cart" && (
+          <CartPage
+            items={cartItems}
+            pincode={pincode}
+            pinInfo={pinInfo}
+            selectedAddress={selectedAddress}
+            storePolicy={storePolicy}
+            saturdayOffer={saturdayOffer}
+            onNavigate={navigateToPath}
+            onOpenProduct={(productId) => {
+              const product = allProducts.find((item) => item.id === productId);
+              navigateToPath(product ? `/product/${encodeURIComponent(product.slug)}` : '/');
+            }}
+            onOpenAddressManager={() => setAddressManagerOpen(true)}
+            onUpdateQty={handleUpdateQty}
+            onRemoveItem={handleRemoveItem}
+            onToggleWishlist={handleToggleWishlist}
+          />
+        )}
+
+        {route === "checkout" && (
+          <CheckoutPage
+            items={cartItems}
+            pincode={pincode}
+            pinInfo={pinInfo}
+            selectedAddress={selectedAddress}
+            onOpenAddressManager={() => setAddressManagerOpen(true)}
+            onSelectAddress={selectAddress}
+            savedAddresses={addresses}
+            onPincodeChecked={(pin, info) => {
+              setPincode(pin);
+              setPinInfo(info);
+            }}
+            onClose={() => navigateToRoute('cart')}
+            onUpdateQty={handleUpdateQty}
+            onRemoveItem={handleRemoveItem}
+            onClearCart={() => setCartItems([])}
+            onOpenWorkspace={() => navigateToRoute('workspace')}
+            saturdayOffer={saturdayOffer}
+            onOrderConfirmed={() => setCheckoutComplete(true)}
+          />
+        )}
+
         {route === "workspace" && (
           <MultiRoleWorkspace
             catalogCount={allProducts.filter((p) => p.active).length}
@@ -930,6 +1161,7 @@ function HandicraftAppShell() {
             onOpenAddressManager={() => setAddressManagerOpen(true)}
             onSetDefaultAddress={setDefaultAddress}
             onDeleteAddress={deleteAddress}
+            onBuyAgain={handleBuyAgain}
           />
         )}
         </Suspense>
@@ -993,23 +1225,8 @@ function HandicraftAppShell() {
       {/* Modals & Drawers */}
       <AuthModal />
 
-      <ProductDetailModal
-        key={selectedProduct?.id ?? "closed"}
-        product={selectedProduct}
-        pincode={pincode}
-        pinInfo={pinInfo}
-        onPincodeChecked={(pin, info) => {
-          setPincode(pin);
-          setPinInfo(info);
-        }}
-        onClose={() => setSelectedProduct(null)}
-        onAddToCart={(item) => upsertCartItems([item])}
-        wishlistIds={wishlistIds}
-        onToggleWishlist={handleToggleWishlist}
-      />
-
       <CartDrawer
-        open={cartOpen}
+        open={cartOpen && route !== 'cart' && route !== 'checkout'}
         items={cartItems}
         pincode={pincode}
         pinInfo={pinInfo}

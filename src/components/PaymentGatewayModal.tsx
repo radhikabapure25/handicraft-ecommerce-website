@@ -91,6 +91,7 @@ function loadRazorpayCheckoutScript(): Promise<void> {
 
 interface PaymentGatewayModalProps {
   session: GatewaySessionData | null;
+  presentation?: 'modal' | 'inline';
   customerName: string;
   customerEmail?: string;
   customerPhone?: string;
@@ -105,6 +106,7 @@ interface PaymentGatewayModalProps {
 
 export function PaymentGatewayModal({
   session,
+  presentation = 'modal',
   customerName,
   customerEmail,
   customerPhone,
@@ -289,15 +291,17 @@ export function PaymentGatewayModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-[#100D18]/75 flex items-center justify-center p-4"
+      className={presentation === 'inline'
+        ? 'w-full'
+        : 'fixed inset-0 z-[60] flex items-center justify-center bg-[#100D18]/75 p-4'}
       role="dialog"
-      aria-modal="true"
+      aria-modal={presentation === 'modal'}
       aria-label="Razorpay Multi-Option Indian Payment Gateway"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !paying) onClose();
+        if (presentation === 'modal' && e.target === e.currentTarget && !paying) onClose();
       }}
     >
-      <div className="bg-white dark:bg-[#171224] border border-[#E5DEF0] dark:border-[#32294A] rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden text-[#211B2E] dark:text-[#F5F1FC] max-h-[92vh] flex flex-col">
+      <div className={`w-full overflow-hidden rounded-2xl border border-[#E5DEF0] bg-white text-[#211B2E] shadow-2xl dark:border-[#32294A] dark:bg-[#171224] dark:text-[#F5F1FC] ${presentation === 'inline' ? 'mx-auto max-w-4xl' : 'max-h-[92vh] max-w-2xl'}`}>
         {/* Top Gateway Bar */}
         <div className="bg-[#211B2E] dark:bg-[#100C1C] text-white px-6 py-4 flex items-center justify-between gap-4">
           <div className="min-w-0">

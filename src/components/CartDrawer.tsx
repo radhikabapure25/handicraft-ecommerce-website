@@ -62,21 +62,6 @@ interface PendingCheckoutContext {
   codBalanceInr: number;
 }
 
-function loadRazorpayCheckoutScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if ((window as Window & { Razorpay?: unknown }).Razorpay) {
-      resolve(true);
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
-
 export function CartDrawer({
   open,
   items,
@@ -346,98 +331,15 @@ export function CartDrawer({
       };
       setPendingContext(ctx);
 
-      // Live Razorpay Checkout.js path when Razorpay keys are configured
-      if (payData.mode === "live" && payData.keyId) {
-        const scriptLoaded = await loadRazorpayCheckoutScript();
-        const RazorpayCtor = (
-          window as Window & {
-            Razorpay?: new (options: Record<string, unknown>) => {
-              open: () => void;
-              on?: (
-                event: string,
-                cb: (resp: { error?: { description?: string } }) => void,
-              ) => void;
-            };
-          }
-        ).Razorpay;
-
-        if (!scriptLoaded || !RazorpayCtor) {
-          setCheckoutError(
-            "Could not load Razorpay Checkout (checkout.razorpay.com). Please check your internet connection or ad-blocker and try again.",
-          );
-          return;
-        }
-
-        const rzp = new RazorpayCtor({
-          key: payData.keyId,
-          amount: payData.amountPaise,
-          currency: "INR",
-          name: "Handicraft India",
-          description: `Handmade Gift Order ${payData.orderNumber}`,
-          order_id: payData.razorpayOrderId,
-          prefill: {
-            name: buyerName,
-            email:
-              profile?.email ||
-              user?.email ||
-              credentialUser?.email ||
-              undefined,
-          },
-          theme: { color: "#5E43A6" },
-          modal: {
-            ondismiss: () => {
-              setCheckoutError(
-                "Payment window was closed before completing payment. You can try again anytime.",
-              );
-            },
-          },
-          handler: async (response: {
-            razorpay_order_id: string;
-            razorpay_payment_id: string;
-            razorpay_signature: string;
-          }) => {
-            const verifyRes = await apiFetch("/api/payments/verify", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                razorpayOrderId: response.razorpay_order_id,
-                razorpayPaymentId: response.razorpay_payment_id,
-                razorpaySignature: response.razorpay_signature,
-                paymentRail: "RAZORPAY_EXPRESS",
-              }),
-            });
-            const verifyData = await verifyRes.json();
-            if (!verifyRes.ok) {
-              setCheckoutError(
-                verifyData.error || "Payment verification failed.",
-              );
-              return;
-            }
-            await finalizeOrderRecord(
-              ctx,
-              "Razorpay Verified",
-              verifyData.paymentId,
-            );
-          },
-        });
-        if (typeof rzp.on === "function") {
-          rzp.on("payment.failed", (resp) => {
-            setCheckoutError(
-              resp?.error?.description ||
-                "Payment did not go through. Please try another method or retry.",
-            );
-          });
-        }
-        rzp.open();
-        return;
-      }
-
       // Interactive Multi-Option Gateway Modal (GPay, PhonePe, Paytm, UPI ID, Card, NetBanking, Razorpay)
       setGatewaySession({
-        mode: "sandbox",
+        mode: payData.mode === "live" ? "live" : "sandbox",
+        keyId: payData.keyId,
         razorpayOrderId: payData.razorpayOrderId,
         orderNumber: payData.orderNumber,
         amountInr: payData.amountInr,
+        amountPaise: payData.amountPaise,
+        currency: payData.currency || "INR",
         codBalanceInr: payData.codBalanceInr,
         upiUri: payData.upiUri,
       });
@@ -1022,6 +924,7 @@ export function CartDrawer({
       <PaymentGatewayModal
         session={gatewaySession}
         customerName={pendingContext?.buyerName || customerName || "Customer"}
+        customerEmail={profile?.email || user?.email || credentialUser?.email || undefined}
         onClose={() => setGatewaySession(null)}
         onVerifiedSuccess={handleGatewayVerified}
       />

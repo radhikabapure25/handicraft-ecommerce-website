@@ -1,5 +1,5 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Moon, ShoppingBag, Sun, UserCircle2, X } from "lucide-react";
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Heart, Moon, ShoppingBag, Sun, UserCircle2, X } from "lucide-react";
 import { INITIAL_CATALOG } from "./domain/catalog";
 import { computeCompositeCartKey } from "./domain/commerce";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -11,8 +11,10 @@ import { GeminiConciergeDrawer } from "./components/GeminiConciergeDrawer";
 import { AuthModal } from "./components/AuthModal";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { ScrollProgressThread } from "./components/HandDrawnArt";
+import { WishlistDrawer } from "./components/WishlistDrawer";
 import { evaluateSaturdayOffer } from "./domain/saturdayOffers";
 import { apiFetch } from "./lib/supabaseApi";
+import { supabase } from "./lib/supabase";
 import type {
   CartLineItem,
   PinCodeServiceability,
@@ -111,6 +113,22 @@ function HandicraftAppShell() {
   const [pinInfo, setPinInfo] = useState<PinCodeServiceability | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("handicraft_wishlist_v1");
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const wishlistIdsRef = useRef(wishlistIds);
+  useEffect(() => {
+    wishlistIdsRef.current = wishlistIds;
+  }, [wishlistIds]);
   const [conciergeOpen, setConciergeOpen] = useState(false);
   const [cartItems, setCartItems] = useState<CartLineItem[]>(() => {
     try {
@@ -180,6 +198,89 @@ function HandicraftAppShell() {
     }
     return merged;
   }, [sellerProducts]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "handicraft_wishlist_v1",
+        JSON.stringify(wishlistIds),
+      );
+    } catch {
+      // Ignore storage quota errors in restricted contexts
+    }
+  }, [wishlistIds]);
+
+  useEffect(() => {
+    const uid = profile?.uid;
+    const client = supabase;
+    if (!isAuthenticated || !uid || !client) return;
+
+    let active = true;
+    const mergeWishlist = async () => {
+      try {
+        const { data, error } = await client
+          .from("wishlists")
+          .select("product_id")
+          .eq("user_id", uid);
+        if (error) return;
+
+        const remoteIds = (data ?? [])
+          .map((row) => String(row.product_id))
+          .filter(Boolean);
+        const localIds = wishlistIdsRef.current;
+        const mergedIds = Array.from(new Set([...localIds, ...remoteIds]));
+        const missingRemoteIds = localIds.filter(
+          (productId) => !remoteIds.includes(productId),
+        );
+
+        if (missingRemoteIds.length > 0) {
+          await client.from("wishlists").insert(
+            missingRemoteIds.map((productId) => ({
+              user_id: uid,
+              product_id: productId,
+            })),
+          );
+        }
+        if (active) setWishlistIds(mergedIds);
+      } catch {
+        // Keep the local wishlist usable if Supabase is temporarily unavailable
+      }
+    };
+
+    void mergeWishlist();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, profile?.uid]);
+
+  const handleToggleWishlist = (productId: string) => {
+    const uid = profile?.uid;
+    const client = supabase;
+    const removing = wishlistIdsRef.current.includes(productId);
+    setWishlistIds((prev) => {
+      const next = removing
+        ? prev.filter((id) => id !== productId)
+        : Array.from(new Set([...prev, productId]));
+      wishlistIdsRef.current = next;
+      return next;
+    });
+
+    if (!isAuthenticated || !uid || !client) return;
+    void (async () => {
+      if (removing) {
+        await client
+          .from("wishlists")
+          .delete()
+          .eq("user_id", uid)
+          .eq("product_id", productId);
+      } else {
+        await client.from("wishlists").upsert(
+          { user_id: uid, product_id: productId },
+          { onConflict: "user_id,product_id" },
+        );
+      }
+    })();
+  };
 
   // Pre-fetch default Bengaluru pin code ETA on initial load
   useEffect(() => {
@@ -274,6 +375,10 @@ function HandicraftAppShell() {
 
   const bouquetProduct =
     allProducts.find((p) => p.slug === "satin-rose-bouquet") ?? allProducts[0];
+  const wishlistProducts = useMemo(
+    () => allProducts.filter((product) => wishlistIds.includes(product.id)),
+    [allProducts, wishlistIds],
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FBF9FD] dark:bg-[#100D18] text-[#211B2E] dark:text-[#F5F1FC] transition-colors duration-300">
@@ -419,6 +524,20 @@ function HandicraftAppShell() {
 
             <button
               type="button"
+              onClick={() => setWishlistOpen(true)}
+              aria-label={`Open wishlist (${wishlistIds.length} items)`}
+              className="relative inline-flex items-center justify-center p-2.5 rounded-lg border border-[#E5DEF0] dark:border-[#32294A] bg-white dark:bg-[#1E182E] text-rose-600 dark:text-rose-400 hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242] transition-colors cursor-pointer shrink-0"
+            >
+              <Heart className="w-4 h-4" fill={wishlistIds.length > 0 ? "currentColor" : "none"} />
+              {wishlistIds.length > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-[#5E43A6] text-white text-[9px] leading-4 text-center tabular-nums">
+                  {wishlistIds.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setCartOpen(true)}
               aria-label={`Open shopping bag (${totalBagCount} items)`}
               className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-semibold bg-[#5E43A6] text-white rounded-lg hover:bg-[#4B338C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -487,6 +606,8 @@ function HandicraftAppShell() {
             }}
             onSelectProduct={(product) => setSelectedProduct(product)}
             onQuickAdd={handleQuickAdd}
+            wishlistIds={wishlistIds}
+            onToggleWishlist={handleToggleWishlist}
             onOpenGiftBoxStudio={() => setRoute("studio")}
             onOpenOfferPage={() => setRoute("offer")}
             onOpenCorporatePage={() => setRoute("corporate")}
@@ -610,6 +731,8 @@ function HandicraftAppShell() {
         }}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={(item) => upsertCartItems([item])}
+        wishlistIds={wishlistIds}
+        onToggleWishlist={handleToggleWishlist}
       />
 
       <CartDrawer
@@ -627,6 +750,14 @@ function HandicraftAppShell() {
         onClearCart={() => setCartItems([])}
         onOpenWorkspace={() => setRoute("workspace")}
         saturdayOffer={saturdayOffer}
+      />
+
+      <WishlistDrawer
+        open={wishlistOpen}
+        products={wishlistProducts}
+        onClose={() => setWishlistOpen(false)}
+        onToggleWishlist={handleToggleWishlist}
+        onMoveToBag={handleQuickAdd}
       />
 
       <GeminiConciergeDrawer

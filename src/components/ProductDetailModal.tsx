@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, ShieldAlert, Upload, X } from 'lucide-react';
+import { CheckCircle2, Heart, ShieldAlert, Upload, X } from 'lucide-react';
 import { computeCompositeCartKey, formatInr } from '../domain/commerce';
 import { PincodeChecker } from './PincodeChecker';
 import type {
@@ -17,6 +17,8 @@ interface ProductDetailModalProps {
   onPincodeChecked: (pincode: string, info: PinCodeServiceability) => void;
   onClose: () => void;
   onAddToCart: (item: CartLineItem) => void;
+  wishlistIds: string[];
+  onToggleWishlist: (productId: string) => void;
 }
 
 export function ProductDetailModal({
@@ -26,6 +28,8 @@ export function ProductDetailModal({
   onPincodeChecked,
   onClose,
   onAddToCart,
+  wishlistIds,
+  onToggleWishlist,
 }: ProductDetailModalProps) {
   const [variantId, setVariantId] = useState(product?.variants[0]?.id ?? '');
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -180,14 +184,31 @@ export function ProductDetailModal({
           <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4]">
             {product.category} · Made by {product.sellerName}
           </p>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close product details"
-            className="p-2 text-[#5A5268] dark:text-[#C7BDD9] hover:text-[#211B2E] dark:hover:text-white rounded-lg hover:bg-[#F3EFFA] dark:hover:bg-[#261F38] cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onToggleWishlist(product.id)}
+              aria-label={
+                wishlistIds.includes(product.id)
+                  ? `Remove ${product.title} from wishlist`
+                  : `Add ${product.title} to wishlist`
+              }
+              className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+            >
+              <Heart
+                className="w-5 h-5"
+                fill={wishlistIds.includes(product.id) ? "currentColor" : "none"}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close product details"
+              className="p-2 text-[#5A5268] dark:text-[#C7BDD9] hover:text-[#211B2E] dark:hover:text-white rounded-lg hover:bg-[#F3EFFA] dark:hover:bg-[#261F38] cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12">

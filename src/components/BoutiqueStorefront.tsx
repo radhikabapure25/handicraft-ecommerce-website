@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import {
   ArrowRight,
   Box,
+  Heart,
   MapPin,
   MessageCircle,
   Search,
@@ -30,6 +31,8 @@ interface BoutiqueStorefrontProps {
   onPincodeChecked: (pincode: string, info: PinCodeServiceability) => void;
   onSelectProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
+  wishlistIds: string[];
+  onToggleWishlist: (productId: string) => void;
   onOpenGiftBoxStudio: () => void;
   onOpenOfferPage: () => void;
   onOpenCorporatePage: () => void;
@@ -83,6 +86,8 @@ export function BoutiqueStorefront({
   onPincodeChecked,
   onSelectProduct,
   onQuickAdd,
+  wishlistIds,
+  onToggleWishlist,
   onOpenGiftBoxStudio,
   onOpenOfferPage,
   onOpenCorporatePage,
@@ -356,8 +361,23 @@ export function BoutiqueStorefront({
               return (
                 <article
                   key={product.id}
-                  className="group bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#2E2642] rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg dark:hover:shadow-black/40"
+                  className="group relative bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#2E2642] rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg dark:hover:shadow-black/40"
                 >
+                  <button
+                    type="button"
+                    onClick={() => onToggleWishlist(product.id)}
+                    aria-label={
+                      wishlistIds.includes(product.id)
+                        ? `Remove ${product.title} from wishlist`
+                        : `Add ${product.title} to wishlist`
+                    }
+                    className="absolute top-3 right-3 z-10 p-2 rounded-full bg-white/95 dark:bg-[#171224]/95 border border-[#E5DEF0] dark:border-[#32294A] text-rose-600 dark:text-rose-400 shadow-sm hover:scale-105 transition-transform cursor-pointer"
+                  >
+                    <Heart
+                      className="w-4 h-4"
+                      fill={wishlistIds.includes(product.id) ? "currentColor" : "none"}
+                    />
+                  </button>
                   <button
                     type="button"
                     onClick={() => onSelectProduct(product)}

@@ -145,7 +145,7 @@ test('checkout migration keeps order rows and payment intents inside service-onl
   assert.match(migration, /security invoker/i);
   assert.match(migration, /grant execute on function public\.create_checkout_order\(jsonb, jsonb, jsonb\) to service_role/i);
   assert.match(migration, /grant execute on function public\.capture_checkout_payment\(text, text\) to service_role/i);
-  assert.match(edgeFunction, /kind: 'COD_BALANCE_70'/);
+  assert.match(edgeFunction, /kind:\s*["']COD_BALANCE_70["']/);
   assert.match(migration, /'customer-uploads'[\s\S]*false/);
 });
 
@@ -170,11 +170,11 @@ test('order cancellation and payment capture serialize on the order row', () => 
   assert.match(migration, /where o\.id = v_order_id[\s\S]*for update/i);
   assert.match(migration, /message = 'ORDER_CANCELLED'/i);
   assert.match(migration, /grant execute on function public\.cancel_checkout_order[\s\S]*to service_role/i);
-  assert.match(edgeFunction, /path === '\/api\/orders\/cancel'/);
+  assert.match(edgeFunction, /path\s*===\s*["']\/api\/orders\/cancel["']/);
   assert.match(edgeFunction, /p_expected_status: expectedStatus/);
-  assert.match(edgeFunction, /message\.includes\('ORDER_CANCELLED'\)/);
-  assert.match(persistOrder, /existing\.status === 'PENDING_PAYMENT'[\s\S]*throw new ApiError/);
-  assert.doesNotMatch(persistOrder, /\.update\(\{ status: 'CONFIRMED' \}\)/);
+  assert.match(edgeFunction, /message\.includes\(["']ORDER_CANCELLED["']\)/);
+  assert.match(persistOrder, /existing\.status\s*===\s*["']PENDING_PAYMENT["'][\s\S]*throw new ApiError/);
+  assert.doesNotMatch(persistOrder, /\.update\(\{\s*status:\s*["']CONFIRMED["']\s*\}\)/);
 });
 
 test('Catalog has 20 active products across all 5 categories with 100% unique photos, and Blog has 10 unique shoppable posts', () => {

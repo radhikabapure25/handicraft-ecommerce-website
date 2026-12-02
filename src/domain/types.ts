@@ -191,10 +191,44 @@ export interface UserProfileRecord {
   uid: string;
   displayName: string;
   email: string;
+  emailVerified?: boolean;
+  phone?: string;
   roles: Role[];
   sellerApproved: boolean;
+  sellerStatus?: 'PENDING' | 'APPROVED' | 'SUSPENDED';
   sellerStudioName?: string;
   pickupPincode?: string;
+}
+
+export type AddressLabel = 'Home' | 'Work' | 'Other';
+
+export interface SavedAddress {
+  id: string;
+  userId?: string;
+  label: AddressLabel;
+  customLabel?: string;
+  recipientName: string;
+  phone: string;
+  flatHouse: string;
+  areaStreet: string;
+  landmark?: string;
+  city: string;
+  state: string;
+  pincode: string;
+  latitude?: number;
+  longitude?: number;
+  isDefault: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SellerApplication {
+  userId: string;
+  displayName: string;
+  email: string;
+  studioName: string;
+  pickupPincode: string;
+  status: 'PENDING' | 'APPROVED' | 'SUSPENDED';
 }
 
 export interface OrderRecord {

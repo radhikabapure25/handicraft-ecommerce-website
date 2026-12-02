@@ -12,6 +12,7 @@ import { AuthModal } from "./components/AuthModal";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { ScrollProgressThread } from "./components/HandDrawnArt";
 import { WishlistDrawer } from "./components/WishlistDrawer";
+import { AddressManagerModal } from "./components/AddressManagerModal";
 import { evaluateSaturdayOffer } from "./domain/saturdayOffers";
 import { apiFetch } from "./lib/supabaseApi";
 import { supabase } from "./lib/supabase";
@@ -19,6 +20,7 @@ import type {
   CartLineItem,
   PinCodeServiceability,
   Product,
+  SavedAddress,
 } from "./domain/types";
 
 const GiftBox3DStudio = lazy(() =>
@@ -67,8 +69,51 @@ type ActiveRoute =
   | "maps"
   | "workspace";
 
+function addressFromRow(value: unknown): SavedAddress {
+  const row = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  return {
+    id: String(row.id ?? ""),
+    userId: String(row.user_id ?? ""),
+    label: row.label === "Work" || row.label === "Other" ? row.label : "Home",
+    customLabel: typeof row.custom_label === "string" ? row.custom_label : undefined,
+    recipientName: String(row.recipient_name ?? ""),
+    phone: String(row.phone ?? ""),
+    flatHouse: String(row.flat_house ?? ""),
+    areaStreet: String(row.area_street ?? ""),
+    landmark: typeof row.landmark === "string" ? row.landmark : undefined,
+    city: String(row.city ?? ""),
+    state: String(row.state ?? ""),
+    pincode: String(row.pincode ?? ""),
+    latitude: typeof row.latitude === "number" ? row.latitude : undefined,
+    longitude: typeof row.longitude === "number" ? row.longitude : undefined,
+    isDefault: Boolean(row.is_default),
+    createdAt: typeof row.created_at === "string" ? row.created_at : undefined,
+    updatedAt: typeof row.updated_at === "string" ? row.updated_at : undefined,
+  };
+}
+
+function addressToRow(address: SavedAddress, userId: string) {
+  return {
+    id: address.id,
+    user_id: userId,
+    label: address.label,
+    custom_label: address.customLabel ?? null,
+    recipient_name: address.recipientName,
+    phone: address.phone,
+    flat_house: address.flatHouse,
+    area_street: address.areaStreet,
+    landmark: address.landmark ?? null,
+    city: address.city,
+    state: address.state,
+    pincode: address.pincode,
+    latitude: address.latitude ?? null,
+    longitude: address.longitude ?? null,
+    is_default: address.isDefault,
+  };
+}
+
 function HandicraftAppShell() {
-  const { isAuthenticated, profile, sellerProducts, openAuthModal } = useAuth();
+  const { isAuthenticated, authReady, profile, sellerProducts, openAuthModal } = useAuth();
   const [route, setRoute] = useState<ActiveRoute>("boutique");
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
@@ -111,6 +156,25 @@ function HandicraftAppShell() {
 
   const [pincode, setPincode] = useState("560001");
   const [pinInfo, setPinInfo] = useState<PinCodeServiceability | null>(null);
+  const [addresses, setAddresses] = useState<SavedAddress[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("handicraft_addresses_v1");
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? (parsed as SavedAddress[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const addressesRef = useRef(addresses);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem("handicraft_selected_address_v1");
+    } catch {
+      return null;
+    }
+  });
+  const [addressManagerOpen, setAddressManagerOpen] = useState(false);
+  const [addressSyncError, setAddressSyncError] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
@@ -129,6 +193,195 @@ function HandicraftAppShell() {
   useEffect(() => {
     wishlistIdsRef.current = wishlistIds;
   }, [wishlistIds]);
+
+  useEffect(() => {
+    addressesRef.current = addresses;
+    try {
+      window.localStorage.setItem("handicraft_addresses_v1", JSON.stringify(addresses));
+    } catch {
+      setAddressSyncError("Address changes could not be saved to this browser.");
+    }
+  }, [addresses]);
+
+  useEffect(() => {
+    try {
+      if (selectedAddressId) {
+        window.localStorage.setItem("handicraft_selected_address_v1", selectedAddressId);
+      } else {
+        window.localStorage.removeItem("handicraft_selected_address_v1");
+      }
+    } catch {
+      setAddressSyncError("Your selected delivery address could not be saved to this browser.");
+    }
+  }, [selectedAddressId]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!isAuthenticated) {
+      const guestAddresses = addressesRef.current.filter((address) => !address.userId);
+      addressesRef.current = guestAddresses;
+      setAddresses(guestAddresses);
+      if (!guestAddresses.some((address) => address.id === selectedAddressId)) {
+        setSelectedAddressId(guestAddresses.find((address) => address.isDefault)?.id ?? null);
+      }
+      return;
+    }
+
+    const uid = profile?.uid;
+    const client = supabase;
+    if (!uid || !client) return;
+    let active = true;
+    void (async () => {
+      try {
+        const { data, error } = await client
+          .from("user_addresses")
+          .select("*")
+          .eq("user_id", uid)
+          .order("is_default", { ascending: false })
+          .order("created_at", { ascending: false });
+        if (error) throw error;
+
+        const remoteAddresses = (data ?? []).map(addressFromRow);
+        const localAddresses = addressesRef.current.filter(
+          (address) => !address.userId || address.userId === uid,
+        );
+        const guestAddresses = localAddresses.filter((address) => !address.userId);
+        if (guestAddresses.length > 0) {
+          const { error: insertError } = await client
+            .from("user_addresses")
+            .upsert(guestAddresses.map((address) => addressToRow(address, uid)));
+          if (insertError) throw insertError;
+        }
+        const mergedById = new Map(
+          [...remoteAddresses, ...localAddresses.map((address) => ({ ...address, userId: uid }))].map(
+            (address) => [address.id, address],
+          ),
+        );
+        const merged = [...mergedById.values()];
+        if (!active) return;
+        addressesRef.current = merged;
+        setAddresses(merged);
+        const nextSelected =
+          merged.find((address) => address.id === selectedAddressId)?.id ??
+          merged.find((address) => address.isDefault)?.id ??
+          merged[0]?.id ??
+          null;
+        setSelectedAddressId(nextSelected);
+        setAddressSyncError(null);
+      } catch (error) {
+        if (active) {
+          setAddressSyncError(
+            error instanceof Error ? error.message : "Saved addresses could not be synchronized.",
+          );
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [authReady, isAuthenticated, profile?.uid]);
+
+  const selectedAddress =
+    addresses.find((address) => address.id === selectedAddressId) ?? null;
+
+  const saveAddress = async (address: SavedAddress) => {
+    const uid = profile?.uid;
+    const client = supabase;
+    const ownedAddress = { ...address, userId: isAuthenticated && uid ? uid : undefined };
+    const next = [
+      ...addressesRef.current.filter((saved) => saved.id !== address.id),
+      ownedAddress,
+    ].map((saved) =>
+      ownedAddress.isDefault ? { ...saved, isDefault: saved.id === ownedAddress.id } : saved,
+    );
+    if (isAuthenticated) {
+      if (!uid || !client) throw new Error("Your address could not be saved because your session is unavailable.");
+      if (ownedAddress.isDefault) {
+        const { error: clearError } = await client
+          .from("user_addresses")
+          .update({ is_default: false })
+          .eq("user_id", uid);
+        if (clearError) throw clearError;
+      }
+      const { error } = await client
+        .from("user_addresses")
+        .upsert(addressToRow(ownedAddress, uid));
+      if (error) throw error;
+    }
+    addressesRef.current = next;
+    setAddresses(next);
+    setAddressSyncError(null);
+  };
+
+  const deleteAddress = async (addressId: string) => {
+    const client = supabase;
+    const uid = profile?.uid;
+    const target = addressesRef.current.find((address) => address.id === addressId);
+    if (!target) return;
+    if (target.userId && isAuthenticated) {
+      if (!client || !uid) throw new Error("Your session is unavailable. Try again.");
+      const { error } = await client
+        .from("user_addresses")
+        .delete()
+        .eq("id", addressId)
+        .eq("user_id", uid);
+      if (error) throw error;
+    }
+    const next = addressesRef.current.filter((address) => address.id !== addressId);
+    addressesRef.current = next;
+    setAddresses(next);
+    if (selectedAddressId === addressId) {
+      setSelectedAddressId(next.find((address) => address.isDefault)?.id ?? null);
+    }
+  };
+
+  const setDefaultAddress = async (addressId: string) => {
+    const uid = profile?.uid;
+    const client = supabase;
+    const target = addressesRef.current.find((address) => address.id === addressId);
+    if (!target) return;
+    if (target.userId && isAuthenticated) {
+      if (!client || !uid) throw new Error("Your session is unavailable. Try again.");
+      const { error: clearError } = await client
+        .from("user_addresses")
+        .update({ is_default: false })
+        .eq("user_id", uid);
+      if (clearError) throw clearError;
+      const { error } = await client
+        .from("user_addresses")
+        .update({ is_default: true })
+        .eq("user_id", uid)
+        .eq("id", addressId);
+      if (error) throw error;
+    }
+    const next = addressesRef.current.map((address) => ({
+      ...address,
+      isDefault: address.id === addressId,
+    }));
+    addressesRef.current = next;
+    setAddresses(next);
+  };
+
+  const selectAddress = async (address: SavedAddress) => {
+    setSelectedAddressId(address.id);
+    setPincode(address.pincode);
+    setPinInfo(null);
+    setAddressSyncError(null);
+    try {
+      const response = await apiFetch(
+        `/api/logistics/serviceability?pincode=${encodeURIComponent(address.pincode)}&weightGrams=500`,
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Delivery serviceability is unavailable.");
+      setPinInfo(result as PinCodeServiceability);
+    } catch (error) {
+      setAddressSyncError(
+        error instanceof Error
+          ? `Address selected. ${error.message}`
+          : "Address selected, but delivery serviceability could not be refreshed.",
+      );
+    }
+  };
   const [conciergeOpen, setConciergeOpen] = useState(false);
   const [cartItems, setCartItems] = useState<CartLineItem[]>(() => {
     try {
@@ -472,6 +725,21 @@ function HandicraftAppShell() {
 
           {/* Zone 3: Notifications + Dark Mode + Multi-Option Login + Bag */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAddressManagerOpen(true)}
+              className="hidden sm:inline-flex max-w-48 items-center gap-2 rounded-lg border border-[#E5DEF0] dark:border-[#32294A] bg-white dark:bg-[#1E182E] px-2.5 py-2 text-left hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]"
+              aria-label="Choose delivery address"
+            >
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-[#5E43A6] dark:text-[#C4AEFA]">
+                Deliver to
+              </span>
+              <span className="truncate text-xs font-medium text-[#211B2E] dark:text-[#F5F1FC]">
+                {selectedAddress
+                  ? `${selectedAddress.label === "Other" ? selectedAddress.customLabel || "Other" : selectedAddress.label} · ${selectedAddress.areaStreet || selectedAddress.pincode}`
+                  : "Add address"}
+              </span>
+            </button>
             <NotificationCenter
               products={allProducts}
               saturdayOffer={saturdayOffer}
@@ -657,6 +925,11 @@ function HandicraftAppShell() {
           <MultiRoleWorkspace
             catalogCount={allProducts.filter((p) => p.active).length}
             onOpenDocs={() => setRoute("docs")}
+            addresses={addresses}
+            selectedAddressId={selectedAddressId}
+            onOpenAddressManager={() => setAddressManagerOpen(true)}
+            onSetDefaultAddress={setDefaultAddress}
+            onDeleteAddress={deleteAddress}
           />
         )}
         </Suspense>
@@ -740,6 +1013,8 @@ function HandicraftAppShell() {
         items={cartItems}
         pincode={pincode}
         pinInfo={pinInfo}
+        selectedAddress={selectedAddress}
+        onOpenAddressManager={() => setAddressManagerOpen(true)}
         onPincodeChecked={(pin, info) => {
           setPincode(pin);
           setPinInfo(info);
@@ -750,6 +1025,21 @@ function HandicraftAppShell() {
         onClearCart={() => setCartItems([])}
         onOpenWorkspace={() => setRoute("workspace")}
         saturdayOffer={saturdayOffer}
+      />
+
+      <AddressManagerModal
+        open={addressManagerOpen}
+        addresses={addresses}
+        selectedAddressId={selectedAddressId}
+        syncError={addressSyncError}
+        onClose={() => setAddressManagerOpen(false)}
+        onSelectAddress={async (address) => {
+          await selectAddress(address);
+          setAddressManagerOpen(false);
+        }}
+        onSaveAddress={saveAddress}
+        onDeleteAddress={deleteAddress}
+        onSetDefaultAddress={setDefaultAddress}
       />
 
       <WishlistDrawer

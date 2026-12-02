@@ -33,6 +33,7 @@ import type {
   PaymentMethod,
   PaymentRail,
   PinCodeServiceability,
+  SavedAddress,
   ShippingMode,
 } from "../domain/types";
 import { apiFetch } from "../lib/supabaseApi";
@@ -42,6 +43,8 @@ interface CartDrawerProps {
   items: CartLineItem[];
   pincode: string;
   pinInfo: PinCodeServiceability | null;
+  selectedAddress: SavedAddress | null;
+  onOpenAddressManager: () => void;
   onPincodeChecked: (pincode: string, info: PinCodeServiceability) => void;
   onClose: () => void;
   onUpdateQty: (compositeKey: string, delta: number) => void;
@@ -67,6 +70,8 @@ export function CartDrawer({
   items,
   pincode,
   pinInfo,
+  selectedAddress,
+  onOpenAddressManager,
   onPincodeChecked,
   onClose,
   onUpdateQty,
@@ -110,6 +115,10 @@ export function CartDrawer({
 
   // Keep recipient name synced when user logs in after page load
   useEffect(() => {
+    if (selectedAddress?.recipientName) {
+      setCustomerName(selectedAddress.recipientName);
+      return;
+    }
     const knownName =
       profile?.displayName ||
       user?.displayName ||
@@ -119,6 +128,8 @@ export function CartDrawer({
       setCustomerName(knownName);
     }
   }, [
+    selectedAddress?.id,
+    selectedAddress?.recipientName,
     profile?.displayName,
     user?.displayName,
     credentialUser?.displayName,
@@ -644,9 +655,29 @@ export function CartDrawer({
 
                 {/* Pin-Code Delivery ETA */}
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
-                    1. Where should we deliver? (Enter 6-digit PIN)
-                  </p>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
+                        1. Where should we deliver?
+                      </p>
+                      {selectedAddress && (
+                        <p className="mt-1 truncate text-xs text-[#5A5268] dark:text-[#BFB5D4]">
+                          {selectedAddress.label === "Other"
+                            ? selectedAddress.customLabel || "Other"
+                            : selectedAddress.label}
+                          {" · "}
+                          {selectedAddress.areaStreet}, {selectedAddress.pincode}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenAddressManager}
+                      className="shrink-0 rounded-lg border border-[#D4C7EB] dark:border-[#433563] px-3 py-1.5 text-[11px] font-semibold text-[#5E43A6] dark:text-[#C4AEFA] hover:bg-[#F3EFFA] dark:hover:bg-[#32294A]"
+                    >
+                      {selectedAddress ? "Change address" : "Choose address"}
+                    </button>
+                  </div>
                   <PincodeChecker
                     pincode={pincode}
                     pinInfo={pinInfo}
@@ -925,6 +956,12 @@ export function CartDrawer({
         session={gatewaySession}
         customerName={pendingContext?.buyerName || customerName || "Customer"}
         customerEmail={profile?.email || user?.email || credentialUser?.email || undefined}
+        customerPhone={selectedAddress?.phone || profile?.phone || user?.phone || credentialUser?.phone}
+        deliveryAddressSummary={
+          selectedAddress
+            ? `${selectedAddress.flatHouse}, ${selectedAddress.areaStreet}, ${selectedAddress.city} ${selectedAddress.pincode}`
+            : undefined
+        }
         onClose={() => setGatewaySession(null)}
         onVerifiedSuccess={handleGatewayVerified}
       />

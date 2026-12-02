@@ -12,7 +12,9 @@ import {
 } from "lucide-react";
 import {
   INDIAN_PAYMENT_RAILS,
+  isValidUpiId,
   POPULAR_INDIAN_BANKS,
+  validateSandboxCardInput,
 } from "../domain/paymentRails";
 import { formatInr } from "../domain/commerce";
 import type { PaymentRail } from "../domain/types";
@@ -50,10 +52,49 @@ declare global {
   }
 }
 
+let razorpayScriptPromise: Promise<void> | null = null;
+
+function loadRazorpayCheckoutScript(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve();
+  if (razorpayScriptPromise) return razorpayScriptPromise;
+
+  razorpayScriptPromise = new Promise<void>((resolve, reject) => {
+    let script = document.querySelector<HTMLScriptElement>(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]',
+    );
+    if (!script) {
+      script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.async = true;
+      document.body.appendChild(script);
+    }
+
+    script.addEventListener(
+      "load",
+      () => {
+        if (window.Razorpay) resolve();
+        else reject(new Error("Razorpay Checkout SDK loaded without its API."));
+      },
+      { once: true },
+    );
+    script.addEventListener(
+      "error",
+      () => reject(new Error("Razorpay Checkout SDK could not be loaded.")),
+      { once: true },
+    );
+  }).catch((error: unknown) => {
+    razorpayScriptPromise = null;
+    throw error;
+  });
+  return razorpayScriptPromise;
+}
+
 interface PaymentGatewayModalProps {
   session: GatewaySessionData | null;
   customerName: string;
   customerEmail?: string;
+  customerPhone?: string;
+  deliveryAddressSummary?: string;
   onClose: () => void;
   onVerifiedSuccess: (result: {
     paymentId: string;
@@ -66,6 +107,8 @@ export function PaymentGatewayModal({
   session,
   customerName,
   customerEmail,
+  customerPhone,
+  deliveryAddressSummary,
   onClose,
   onVerifiedSuccess,
 }: PaymentGatewayModalProps) {
@@ -87,18 +130,6 @@ export function PaymentGatewayModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [session, paying, onClose]);
 
-  useEffect(() => {
-    if (window.Razorpay) return;
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[src="https://checkout.razorpay.com/v1/checkout.js"]',
-    );
-    if (existing) return;
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    document.body.appendChild(script);
-  }, []);
-
   if (!session) return null;
 
   const activeOption =
@@ -106,6 +137,22 @@ export function PaymentGatewayModal({
     INDIAN_PAYMENT_RAILS[0];
   const resolvedRail: PaymentRail =
     selectedRail === "COD" ? "GPAY" : selectedRail;
+  const paymentGroups = [
+    {
+      title: "UPI · Recommended",
+      rails: INDIAN_PAYMENT_RAILS.filter((rail) =>
+        ["GPAY", "PHONEPE", "PAYTM", "UPI_ID", "RAZORPAY_EXPRESS"].includes(rail.id),
+      ),
+    },
+    {
+      title: "Credit & Debit Cards",
+      rails: INDIAN_PAYMENT_RAILS.filter((rail) => rail.id === "CARD"),
+    },
+    {
+      title: "NetBanking",
+      rails: INDIAN_PAYMENT_RAILS.filter((rail) => rail.id === "NETBANKING"),
+    },
+  ];
 
   const verifyWithBackend = async (livePayload?: RazorpayHandlerResponse) => {
     const res = await apiFetch("/api/payments/verify", {
@@ -150,7 +197,17 @@ export function PaymentGatewayModal({
     setPaying(true);
 
     try {
+      if (selectedRail === "UPI_ID" && !isValidUpiId(upiId)) {
+        throw new Error("Enter a valid UPI ID, such as name@bank.");
+      }
+      if (session.mode === "sandbox" && selectedRail === "CARD") {
+        const cardValidation = validateSandboxCardInput(cardNumber, cardExpiry, cardCvv);
+        if (!cardValidation.valid) {
+          throw new Error(cardValidation.error || "Enter valid test card details.");
+        }
+      }
       if (session.mode === "live") {
+        await loadRazorpayCheckoutScript();
         if (!window.Razorpay || !session.keyId) {
           throw new Error(
             "Razorpay Checkout SDK failed to load. Refresh and try again.",
@@ -174,8 +231,12 @@ export function PaymentGatewayModal({
           prefill: {
             name: customerName,
             email: customerEmail,
-            method: preferredMethod,
+            contact: customerPhone,
             vpa: selectedRail === "UPI_ID" ? upiId.trim() : undefined,
+          },
+          notes: {
+            delivery_address: deliveryAddressSummary || "",
+            preferred_method: preferredMethod,
           },
           method: {
             upi: true,
@@ -248,7 +309,7 @@ export function PaymentGatewayModal({
               </span>
             </div>
             <h2 className="font-display text-xl font-semibold mt-0.5 truncate">
-              Handicraft India · {formatInr(session.amountInr)}
+              Bill Total {formatInr(session.amountInr)}
             </h2>
             <p className="text-[11px] text-white/75 font-mono">
               Order {session.orderNumber} · {customerName}
@@ -256,6 +317,11 @@ export function PaymentGatewayModal({
                 ? ` (+ ${formatInr(session.codBalanceInr)} COD)`
                 : ""}
             </p>
+            {deliveryAddressSummary && (
+              <p className="mt-1 truncate text-[11px] text-white/70">
+                Delivering to · {deliveryAddressSummary}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -268,42 +334,46 @@ export function PaymentGatewayModal({
         </div>
 
         <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12">
-          {/* Left Rail Selector: GPay, PhonePe, Paytm, UPI, Card, NetBanking, Razorpay */}
+          {/* Categorized payment choices */}
           <div className="md:col-span-5 bg-[#FBF9FD] dark:bg-[#130F1F] border-b md:border-b-0 md:border-r border-[#E5DEF0] dark:border-[#2E2642] p-4 space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5A5268] dark:text-[#BFB5D4] px-2 pb-1">
-              Choose Payment Method
-            </p>
-            {INDIAN_PAYMENT_RAILS.map((rail) => {
-              const isActive = selectedRail === rail.id;
-              return (
-                <button
-                  key={rail.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedRail(rail.id);
-                    setError(null);
-                  }}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-                    isActive
-                      ? "bg-white dark:bg-[#241D35] border-[#5E43A6] dark:border-[#B89FF6] ring-1 ring-[#5E43A6]"
-                      : "bg-transparent border-transparent hover:bg-white/70 dark:hover:bg-[#1D172B]"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: rail.accentHex }}
-                    />
-                    <span className="text-xs font-semibold truncate">
-                      {rail.shortLabel}
-                    </span>
-                  </div>
-                  <span className="text-[10px] font-medium text-[#5A5268] dark:text-[#BFB5D4] shrink-0">
-                    {rail.badgeText}
-                  </span>
-                </button>
-              );
-            })}
+            {paymentGroups.map((group) => (
+              <section key={group.title} className="space-y-1.5">
+                <h3 className="px-2 pt-2 text-[10px] font-semibold uppercase tracking-wider text-[#5A5268] dark:text-[#BFB5D4]">
+                  {group.title}
+                </h3>
+                {group.rails.map((rail) => {
+                  const isActive = selectedRail === rail.id;
+                  return (
+                    <button
+                      key={rail.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedRail(rail.id);
+                        setError(null);
+                      }}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                        isActive
+                          ? "bg-white dark:bg-[#241D35] border-[#5E43A6] dark:border-[#B89FF6] ring-1 ring-[#5E43A6]"
+                          : "bg-transparent border-transparent hover:bg-white/70 dark:hover:bg-[#1D172B]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: rail.accentHex }}
+                        />
+                        <span className="text-xs font-semibold truncate">
+                          {rail.id === "UPI_ID" ? "Add New UPI ID" : rail.shortLabel}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-medium text-[#5A5268] dark:text-[#BFB5D4] shrink-0">
+                        {rail.badgeText}
+                      </span>
+                    </button>
+                  );
+                })}
+              </section>
+            ))}
           </div>
 
           {/* Right Payment Confirmation Panel */}
@@ -457,6 +527,23 @@ export function PaymentGatewayModal({
               {/* NetBanking */}
               {selectedRail === "NETBANKING" && (
                 <div className="space-y-2">
+                  <p className="text-xs font-semibold">Popular Indian banks</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {POPULAR_INDIAN_BANKS.slice(0, 5).map((bank) => (
+                      <button
+                        key={bank}
+                        type="button"
+                        onClick={() => setBankName(bank)}
+                        className={`rounded-lg border px-2 py-2 text-[11px] font-medium ${
+                          bankName === bank
+                            ? "border-[#5E43A6] bg-[#F3EFFA] text-[#5E43A6] dark:border-[#B89FF6] dark:bg-[#32294A] dark:text-[#C4AEFA]"
+                            : "border-[#E5DEF0] text-[#5A5268] dark:border-[#3A3054] dark:text-[#C7BDD9]"
+                        }`}
+                      >
+                        {bank.replace(" Bank", "")}
+                      </button>
+                    ))}
+                  </div>
                   <label
                     htmlFor="gateway-bank"
                     className="block text-xs font-semibold"
@@ -478,6 +565,14 @@ export function PaymentGatewayModal({
                       ))}
                     </select>
                   </div>
+                </div>
+              )}
+
+              {session.codBalanceInr > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                  <strong>Hybrid delivery payment:</strong> Pay {formatInr(session.amountInr)} online now;
+                  the remaining {formatInr(session.codBalanceInr)} is payable on delivery.
+                  COD availability is validated by the server before checkout.
                 </div>
               )}
 
@@ -508,6 +603,8 @@ export function PaymentGatewayModal({
                 <ShieldCheck className="w-4 h-4" />
                 {paying
                   ? "Verifying Payment…"
+                  : selectedRail === "UPI_ID"
+                    ? `Verify & Pay ${formatInr(session.amountInr)}`
                   : `Pay ${formatInr(session.amountInr)} with ${activeOption.shortLabel}`}
               </button>
               <p className="text-[11px] text-center text-[#5A5268] dark:text-[#BFB5D4]">

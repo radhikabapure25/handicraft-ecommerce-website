@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  BriefcaseBusiness,
+  Home,
   LogOut,
+  MapPin,
   Package,
   PlusCircle,
   Shield,
@@ -11,6 +14,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { formatInr, isCancellableOrderStatus, isValidIndianPincode } from '../domain/commerce';
 import { GoogleLogoMark } from './HandDrawnArt';
+import type { SavedAddress } from '../domain/types';
 import type {
   FulfillmentType,
   GiftBoxSizeSlot,
@@ -20,12 +24,31 @@ import type {
   Role,
 } from '../domain/types';
 
+const NEXT_SELLER_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
+  CONFIRMED: 'CRAFTING',
+  CRAFTING: 'SHIPPED',
+  SHIPPED: 'DELIVERED',
+};
+
 interface MultiRoleWorkspaceProps {
   catalogCount: number;
   onOpenDocs: () => void;
+  addresses: SavedAddress[];
+  selectedAddressId: string | null;
+  onOpenAddressManager: () => void;
+  onSetDefaultAddress: (addressId: string) => Promise<void>;
+  onDeleteAddress: (addressId: string) => Promise<void>;
 }
 
-export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorkspaceProps) {
+export function MultiRoleWorkspace({
+  catalogCount,
+  onOpenDocs,
+  addresses,
+  selectedAddressId,
+  onOpenAddressManager,
+  onSetDefaultAddress,
+  onDeleteAddress,
+}: MultiRoleWorkspaceProps) {
   const {
     user,
     isAuthenticated,
@@ -42,7 +65,7 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
     orders,
     quotes,
     sellerProducts,
-    allUsers,
+    sellerApplications,
     storePolicy,
     updateOrderStatus,
     cancelOrder,
@@ -51,6 +74,8 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
     updateStorePolicy,
     approveSellerRole,
     requestSellerOnboarding,
+    updateProfile,
+    updateSellerProduct,
   } = useAuth();
 
   // Seller SKU creation form state
@@ -77,10 +102,87 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
     isError: boolean;
   } | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
+  const [profileName, setProfileName] = useState(profile?.displayName ?? '');
+  const [profilePhone, setProfilePhone] = useState(profile?.phone?.replace(/^\+91/, '') ?? '');
+  const [profileStatus, setProfileStatus] = useState<string | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [addressActionError, setAddressActionError] = useState<string | null>(null);
+  const [updatingSkuId, setUpdatingSkuId] = useState<string | null>(null);
+  const [skuStocks, setSkuStocks] = useState<Record<string, string>>({});
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [policyValues, setPolicyValues] = useState({
+    hybridDepositPercent: String(storePolicy.hybridDepositPercent),
+    hybridMinOrderInr: String(storePolicy.hybridMinOrderInr),
+    freeShippingThresholdInr: String(storePolicy.freeShippingThresholdInr),
+  });
+
+  useEffect(() => {
+    setProfileName(profile?.displayName ?? '');
+    setProfilePhone(profile?.phone?.replace(/^\+91/, '') ?? '');
+  }, [profile?.displayName, profile?.phone]);
+
+  useEffect(() => {
+    setPolicyValues({
+      hybridDepositPercent: String(storePolicy.hybridDepositPercent),
+      hybridMinOrderInr: String(storePolicy.hybridMinOrderInr),
+      freeShippingThresholdInr: String(storePolicy.freeShippingThresholdInr),
+    });
+  }, [
+    storePolicy.hybridDepositPercent,
+    storePolicy.hybridMinOrderInr,
+    storePolicy.freeShippingThresholdInr,
+  ]);
 
   const roles: Role[] = profile?.roles ?? ['CUSTOMER'];
   const isAdmin = roles.includes('ADMIN');
   const isApprovedSeller = roles.includes('SELLER') && Boolean(profile?.sellerApproved);
+  const currentSellerProducts = sellerProducts.filter(
+    (product) => product.sellerId === user?.uid,
+  );
+  const pendingFulfillmentCount = orders.filter(
+    (order) => !['DELIVERED', 'CANCELLED'].includes(order.status),
+  ).length;
+  const grossEarningsInr = orders.reduce((total, order) => total + order.totalInr, 0);
+
+  const handleSaveProfile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setProfileSaving(true);
+    setProfileStatus(null);
+    try {
+      await updateProfile({ displayName: profileName, phone: profilePhone });
+      setProfileStatus('Profile saved successfully.');
+    } catch (error) {
+      setProfileStatus(error instanceof Error ? error.message : 'Profile could not be saved.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const runAddressAction = async (action: () => Promise<void>) => {
+    setAddressActionError(null);
+    try {
+      await action();
+    } catch (error) {
+      setAddressActionError(error instanceof Error ? error.message : 'Address update failed.');
+    }
+  };
+
+  const handleUpdateSku = async (
+    productId: string,
+    variantId: string,
+    active: boolean,
+    stockQty: number,
+  ) => {
+    setWorkspaceError(null);
+    setUpdatingSkuId(variantId);
+    try {
+      await updateSellerProduct({ productId, variantId, active, stockQty });
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : 'Could not update this listing.');
+    } finally {
+      setUpdatingSkuId(null);
+    }
+  };
   const mayCancelOrder = (order: OrderRecord) =>
     isCancellableOrderStatus(order.status) &&
     (isAdmin ? aal2 : roles.includes('CUSTOMER') && user?.uid === order.customerId);
@@ -116,12 +218,69 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
   };
 
   const handleToggleHybridPolicy = async () => {
-    await updateStorePolicy({
-      ...storePolicy,
-      allowHybridDeposit: !storePolicy.allowHybridDeposit,
-    });
-    setPolicySavedMsg('Store payment policy updated.');
-    window.setTimeout(() => setPolicySavedMsg(null), 2500);
+    setWorkspaceError(null);
+    try {
+      await updateStorePolicy({
+        ...storePolicy,
+        allowHybridDeposit: !storePolicy.allowHybridDeposit,
+      });
+      setPolicySavedMsg('Store payment policy updated.');
+      window.setTimeout(() => setPolicySavedMsg(null), 2500);
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : 'Store policy could not be updated.');
+    }
+  };
+
+  const handleSavePolicy = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const hybridDepositPercent = Number(policyValues.hybridDepositPercent);
+    const hybridMinOrderInr = Number(policyValues.hybridMinOrderInr);
+    const freeShippingThresholdInr = Number(policyValues.freeShippingThresholdInr);
+    if (
+      !Number.isInteger(hybridDepositPercent) ||
+      hybridDepositPercent < 1 ||
+      hybridDepositPercent > 99 ||
+      !Number.isFinite(hybridMinOrderInr) ||
+      hybridMinOrderInr < 0 ||
+      !Number.isFinite(freeShippingThresholdInr) ||
+      freeShippingThresholdInr < 0
+    ) {
+      setWorkspaceError('Enter a deposit percent from 1–99 and non-negative rupee thresholds.');
+      return;
+    }
+    setWorkspaceError(null);
+    try {
+      await updateStorePolicy({
+        ...storePolicy,
+        hybridDepositPercent,
+        hybridMinOrderInr,
+        freeShippingThresholdInr,
+      });
+      setPolicySavedMsg('Store policy saved.');
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : 'Store policy could not be saved.');
+    }
+  };
+
+  const handleSellerStatus = async (targetUid: string, approved: boolean) => {
+    setWorkspaceError(null);
+    try {
+      await approveSellerRole(targetUid, approved);
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : 'Seller status could not be updated.');
+    }
+  };
+
+  const handleQuoteStatus = async (
+    quoteId: string,
+    status: 'NEW' | 'REVIEWING' | 'QUOTED' | 'CLOSED',
+  ) => {
+    setWorkspaceError(null);
+    try {
+      await updateCorporateQuoteStatus(quoteId, status);
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : 'Quote status could not be updated.');
+    }
   };
 
   const handleCancelOrder = async (order: OrderRecord) => {
@@ -233,6 +392,89 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
         {/* TAB 1: CUSTOMER ORDERS */}
         {activeWorkspaceRole === 'CUSTOMER' && (
           <div className="space-y-4">
+            {isAuthenticated && (
+              <section className="grid gap-5 rounded-xl border border-[#E5DEF0] bg-white p-5 dark:border-[#2E2642] dark:bg-[#1A1527] lg:grid-cols-2">
+                <form onSubmit={handleSaveProfile} className="space-y-3">
+                  <div>
+                    <h2 className="font-display text-xl font-semibold">Profile</h2>
+                    <p className="mt-1 text-xs text-[#5A5268] dark:text-[#BFB5D4]">
+                      {profile?.emailVerified ? 'Verified email' : 'Email'} · {profile?.email || user?.email || 'Unavailable'}
+                    </p>
+                    <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4]">
+                      Sign-in provider · {authMethod === 'google' ? 'Google' : authMethod === 'github' ? 'GitHub' : authMethod === 'otp' ? 'Email OTP' : 'Password'}
+                    </p>
+                  </div>
+                  <label className="block text-xs font-medium">
+                    Display name
+                    <input
+                      value={profileName}
+                      onChange={(event) => setProfileName(event.target.value)}
+                      maxLength={100}
+                      required
+                      className="mt-1 w-full rounded-lg border border-[#E5DEF0] bg-white px-3 py-2 text-sm dark:border-[#3A3054] dark:bg-[#241D35]"
+                    />
+                  </label>
+                  <label className="block text-xs font-medium">
+                    Mobile number
+                    <span className="mt-1 flex overflow-hidden rounded-lg border border-[#E5DEF0] dark:border-[#3A3054]">
+                      <span className="bg-[#F3EFFA] px-3 py-2 text-sm text-[#5A5268] dark:bg-[#32294A] dark:text-[#C7BDD9]">+91</span>
+                      <input
+                        value={profilePhone}
+                        onChange={(event) => setProfilePhone(event.target.value.replace(/\D/g, '').slice(0, 10))}
+                        inputMode="tel"
+                        maxLength={10}
+                        required
+                        className="min-w-0 flex-1 bg-white px-3 py-2 text-sm dark:bg-[#241D35]"
+                      />
+                    </span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={profileSaving}
+                    className="rounded-lg bg-[#5E43A6] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                  >
+                    {profileSaving ? 'Saving…' : 'Save Profile'}
+                  </button>
+                  {profileStatus && <p role="status" className="text-xs text-[#5E43A6] dark:text-[#C4AEFA]">{profileStatus}</p>}
+                </form>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl font-semibold">Saved addresses</h2>
+                      <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4]">Choose a delivery address and manage your defaults.</p>
+                    </div>
+                    <button type="button" onClick={onOpenAddressManager} className="shrink-0 rounded-lg bg-[#5E43A6] px-3 py-2 text-xs font-semibold text-white">
+                      Add / Manage
+                    </button>
+                  </div>
+                  {addressActionError && <p role="alert" className="text-xs text-rose-700 dark:text-rose-400">{addressActionError}</p>}
+                  {addresses.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-[#D4C7EB] p-4 text-xs text-[#5A5268] dark:border-[#3A3054] dark:text-[#BFB5D4]">No addresses saved yet.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {addresses.map((address) => {
+                        const Icon = address.label === 'Work' ? BriefcaseBusiness : address.label === 'Other' ? MapPin : Home;
+                        return (
+                          <li key={address.id} className="flex items-start gap-2 rounded-lg border border-[#E5DEF0] p-3 text-xs dark:border-[#32294A]">
+                            <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#5E43A6] dark:text-[#C4AEFA]" />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold">{address.label === 'Other' ? address.customLabel || 'Other' : address.label}{address.isDefault ? ' · Default' : ''}{selectedAddressId === address.id ? ' · Delivering here' : ''}</p>
+                              <p className="mt-0.5 text-[#5A5268] dark:text-[#BFB5D4]">{address.flatHouse}, {address.areaStreet}, {address.city} {address.pincode}</p>
+                              <div className="mt-2 flex gap-3">
+                                {!address.isDefault && <button type="button" onClick={() => void runAddressAction(() => onSetDefaultAddress(address.id))} className="font-medium text-[#5E43A6] dark:text-[#C4AEFA]">Set Default</button>}
+                                <button type="button" onClick={onOpenAddressManager} className="font-medium text-[#5E43A6] dark:text-[#C4AEFA]">Edit</button>
+                                <button type="button" onClick={() => void runAddressAction(() => onDeleteAddress(address.id))} className="font-medium text-rose-600 dark:text-rose-400">Delete</button>
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              </section>
+            )}
             <div className="flex items-center justify-between">
               <h2 className="font-display text-2xl font-semibold text-[#211B2E] dark:text-[#F6F2FD]">
                 Your Orders ({orders.length})
@@ -320,6 +562,18 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                   Open Login Window
                 </button>
               </div>
+            ) : !isApprovedSeller && !isAdmin && profile?.sellerStatus === 'PENDING' ? (
+              <div className="max-w-xl space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-8 dark:border-amber-800 dark:bg-amber-950/30">
+                <h2 className="font-display text-2xl font-semibold">Application under review</h2>
+                <p className="text-sm text-[#5A5268] dark:text-[#C7BDD9]">
+                  {profile.sellerStudioName || 'Your studio'} is awaiting approval. We’ll enable Seller Studio once the review is complete.
+                </p>
+              </div>
+            ) : !isApprovedSeller && !isAdmin && profile?.sellerStatus === 'SUSPENDED' ? (
+              <div className="max-w-xl space-y-3 rounded-xl border border-rose-200 bg-rose-50 p-8 dark:border-rose-800 dark:bg-rose-950/30">
+                <h2 className="font-display text-2xl font-semibold">Seller access is suspended</h2>
+                <p className="text-sm text-[#5A5268] dark:text-[#C7BDD9]">Contact Handicraft support if you believe this is a mistake.</p>
+              </div>
             ) : !isApprovedSeller && !isAdmin ? (
               <div className="bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#2E2642] rounded-xl p-8 max-w-xl space-y-4">
                 <h2 className="font-display text-2xl font-semibold text-[#211B2E] dark:text-[#F6F2FD]">
@@ -368,7 +622,32 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                 </form>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="space-y-6">
+                {workspaceError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{workspaceError}</p>}
+                <div className={`rounded-xl border p-4 ${profile?.sellerStatus === 'APPROVED' || isAdmin ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/25' : 'border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/25'}`}>
+                  <p className="text-sm font-semibold">
+                    {profile?.sellerStatus === 'APPROVED' || isAdmin ? 'Approved Seller Studio' : 'Seller application pending'}
+                  </p>
+                  <p className="mt-1 text-xs text-[#5A5268] dark:text-[#C7BDD9]">
+                    {profile?.sellerStudioName || 'Handicraft Seller'}
+                    {profile?.pickupPincode ? ` · Pickup PIN ${profile.pickupPincode}` : ''}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  {[
+                    ['Total Orders', orders.length],
+                    ['Pending Fulfillment', pendingFulfillmentCount],
+                    ['Listed SKUs', currentSellerProducts.length],
+                    ['Gross Earnings', formatInr(grossEarningsInr)],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-xl border border-[#E5DEF0] bg-white p-4 dark:border-[#2E2642] dark:bg-[#1A1527]">
+                      <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4]">{label}</p>
+                      <p className="mt-1 font-mono text-xl font-semibold">{value}</p>
+                    </div>
+                  ))}
+                </div>
+                {workspaceError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{workspaceError}</p>}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Create Seller Item */}
                 <form
                   onSubmit={handleCreateSku}
@@ -531,6 +810,54 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                   )}
                 </form>
 
+                <section className="lg:col-span-5 rounded-xl border border-[#E5DEF0] bg-white p-6 dark:border-[#2E2642] dark:bg-[#1A1527]">
+                  <h2 className="font-display text-xl font-semibold">Manage Listed Items ({currentSellerProducts.length})</h2>
+                  {currentSellerProducts.length === 0 ? (
+                    <p className="mt-3 text-sm text-[#5A5268] dark:text-[#C7BDD9]">Your products will appear here after publishing.</p>
+                  ) : (
+                    <ul className="mt-4 space-y-3">
+                      {currentSellerProducts.map((product) => product.variants.map((variant) => {
+                        const stockValue = skuStocks[variant.id] ?? String(variant.stockQty);
+                        return (
+                          <li key={variant.id} className="rounded-lg border border-[#E5DEF0] p-3 dark:border-[#32294A]">
+                            <p className="text-sm font-semibold">{product.title} · {variant.label}</p>
+                            <p className="mt-1 text-xs text-[#5A5268] dark:text-[#BFB5D4]">{product.active ? 'Active' : 'Hidden'} · {formatInr(variant.priceInr)}</p>
+                            <div className="mt-3 flex items-center gap-2">
+                              <label className="flex items-center gap-2 text-xs">
+                                <input
+                                  type="checkbox"
+                                  checked={product.active}
+                                  disabled={updatingSkuId === variant.id}
+                                  onChange={(event) => void handleUpdateSku(product.id, variant.id, event.target.checked, Number(stockValue))}
+                                  className="accent-[#5E43A6]"
+                                />
+                                Active on storefront
+                              </label>
+                              <input
+                                aria-label={`Stock quantity for ${product.title}`}
+                                type="number"
+                                min={0}
+                                max={10000}
+                                value={stockValue}
+                                onChange={(event) => setSkuStocks((current) => ({ ...current, [variant.id]: event.target.value }))}
+                                className="w-24 rounded-md border border-[#E5DEF0] bg-white px-2 py-1 text-xs dark:border-[#3A3054] dark:bg-[#241D35]"
+                              />
+                              <button
+                                type="button"
+                                disabled={updatingSkuId === variant.id || !/^\d+$/.test(stockValue) || Number(stockValue) > 10000}
+                                onClick={() => void handleUpdateSku(product.id, variant.id, product.active, Number(stockValue))}
+                                className="rounded-md bg-[#5E43A6] px-2.5 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      }))}
+                    </ul>
+                  )}
+                </section>
+
                 {/* Seller Fulfillment Queue */}
                 <div className="lg:col-span-7 bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#2E2642] rounded-xl p-6 space-y-4">
                   <div className="flex items-center justify-between">
@@ -562,17 +889,18 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                           </div>
                           {order.status !== 'DELIVERED' && order.status !== 'CANCELLED' && (
                             <div className="flex flex-wrap gap-1.5 shrink-0">
-                              {(['CRAFTING', 'SHIPPED', 'DELIVERED'] as OrderStatus[]).map((st) => (
+                              {NEXT_SELLER_STATUS[order.status] && (
                                 <button
-                                  key={st}
                                   type="button"
-                                  disabled={order.status === st}
-                                  onClick={() => void updateOrderStatus(order.id, st)}
+                                  onClick={() => {
+                                    const nextStatus = NEXT_SELLER_STATUS[order.status];
+                                    if (nextStatus) void updateOrderStatus(order.id, order.status, nextStatus);
+                                  }}
                                   className="px-2.5 py-1 text-[11px] font-medium border border-[#E5DEF0] dark:border-[#3A3054] rounded-md bg-white dark:bg-[#1A1527] text-[#211B2E] dark:text-[#F6F2FD] hover:bg-[#5E43A6] hover:text-white disabled:opacity-40 cursor-pointer"
                                 >
-                                  {st}
+                                  Mark {NEXT_SELLER_STATUS[order.status]}
                                 </button>
-                              ))}
+                              )}
                             </div>
                           )}
                         </div>
@@ -580,6 +908,7 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                     </div>
                   )}
                 </div>
+              </div>
               </div>
             )}
           </div>
@@ -705,6 +1034,42 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                         ? 'Switch to 100% Pay Online Only'
                         : 'Allow 30% UPI + 70% Cash at Door'}
                     </button>
+                    <form onSubmit={handleSavePolicy} className="space-y-2 border-t border-[#E5DEF0] pt-3 dark:border-[#3A3054]">
+                      <label className="block">
+                        Hybrid deposit percent
+                        <input
+                          type="number"
+                          min={1}
+                          max={99}
+                          value={policyValues.hybridDepositPercent}
+                          onChange={(event) => setPolicyValues((current) => ({ ...current, hybridDepositPercent: event.target.value }))}
+                          className="mt-1 w-full rounded-md border border-[#E5DEF0] bg-white px-2.5 py-2 font-mono dark:border-[#3A3054] dark:bg-[#1A1527]"
+                        />
+                      </label>
+                      <label className="block">
+                        Minimum hybrid order (₹)
+                        <input
+                          type="number"
+                          min={0}
+                          step="1"
+                          value={policyValues.hybridMinOrderInr}
+                          onChange={(event) => setPolicyValues((current) => ({ ...current, hybridMinOrderInr: event.target.value }))}
+                          className="mt-1 w-full rounded-md border border-[#E5DEF0] bg-white px-2.5 py-2 font-mono dark:border-[#3A3054] dark:bg-[#1A1527]"
+                        />
+                      </label>
+                      <label className="block">
+                        Free shipping threshold (₹)
+                        <input
+                          type="number"
+                          min={0}
+                          step="1"
+                          value={policyValues.freeShippingThresholdInr}
+                          onChange={(event) => setPolicyValues((current) => ({ ...current, freeShippingThresholdInr: event.target.value }))}
+                          className="mt-1 w-full rounded-md border border-[#E5DEF0] bg-white px-2.5 py-2 font-mono dark:border-[#3A3054] dark:bg-[#1A1527]"
+                        />
+                      </label>
+                      <button type="submit" className="rounded-lg bg-[#5E43A6] px-4 py-2 text-xs font-semibold text-white">Save Policy</button>
+                    </form>
                     {policySavedMsg && (
                       <p className="text-emerald-700 dark:text-emerald-400 font-medium pt-1">{policySavedMsg}</p>
                     )}
@@ -713,32 +1078,30 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                   {/* Seller Governance */}
                   <div className="pt-4 border-t border-[#E5DEF0] dark:border-[#2E2642] space-y-3">
                     <h3 className="text-sm font-semibold text-[#211B2E] dark:text-[#F6F2FD]">
-                      Approve Craft Sellers ({allUsers.length})
+                      Seller Applications ({sellerApplications.length})
                     </h3>
                     <div className="space-y-2 max-h-60 overflow-y-auto">
-                      {allUsers.map((member) => (
+                      {sellerApplications.map((application) => (
                         <div
-                          key={member.uid}
+                          key={application.userId}
                           className="flex items-center justify-between gap-2 text-xs border border-[#E5DEF0] dark:border-[#32294A] bg-[#FBF9FD] dark:bg-[#221C32] rounded-lg p-3"
                         >
                           <div className="min-w-0">
                             <p className="font-semibold text-[#211B2E] dark:text-[#F6F2FD] truncate">
-                              {member.displayName}
+                              {application.displayName} · {application.status}
                             </p>
                             <p className="text-[#5A5268] dark:text-[#BFB5D4] truncate">
-                              {member.roles.join(' · ')}
-                              {member.sellerStudioName ? ` — ${member.sellerStudioName}` : ''}
+                              {application.email} · {application.studioName} · PIN {application.pickupPincode}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void approveSellerRole(member.uid, !member.sellerApproved)
-                            }
-                            className="px-2.5 py-1 text-[11px] font-medium border border-[#5E43A6] dark:border-[#B89FF6] text-[#5E43A6] dark:text-[#C4AEFA] rounded-md hover:bg-[#F3EFFA] dark:hover:bg-[#32294A] shrink-0 cursor-pointer"
-                          >
-                            {member.sellerApproved ? 'Remove Seller' : 'Approve Seller'}
-                          </button>
+                          <div className="flex shrink-0 gap-2">
+                            {application.status !== 'APPROVED' && (
+                              <button type="button" onClick={() => void handleSellerStatus(application.userId, true)} className="rounded-md border border-emerald-500 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">Approve</button>
+                            )}
+                            {application.status !== 'SUSPENDED' && (
+                              <button type="button" onClick={() => void handleSellerStatus(application.userId, false)} className="rounded-md border border-rose-300 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:border-rose-800 dark:text-rose-300">Suspend</button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -774,12 +1137,7 @@ export function MultiRoleWorkspace({ catalogCount, onOpenDocs }: MultiRoleWorksp
                           <select
                             aria-label={`Status for ${q.companyName}`}
                             value={q.status}
-                            onChange={(e) =>
-                              void updateCorporateQuoteStatus(
-                                q.id,
-                                e.target.value as typeof q.status
-                              )
-                            }
+                            onChange={(e) => void handleQuoteStatus(q.id, e.target.value as typeof q.status)}
                             className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#1A1527] text-[#211B2E] dark:text-[#F6F2FD] border border-[#E5DEF0] dark:border-[#3A3054] rounded-lg"
                           >
                             <option value="NEW">NEW</option>

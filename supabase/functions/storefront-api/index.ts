@@ -1395,10 +1395,20 @@ async function execute(
     const actor = await getActor(request);
     const orderId = requireText(input.orderId, "order ID", 80);
     const status = input.status as OrderStatus;
+    const expectedStatus = input.expectedStatus as OrderStatus;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(orderId)) {
+      throw new ApiError("Invalid order ID.");
+    }
     if (!["CRAFTING", "SHIPPED", "DELIVERED"].includes(status)) {
       throw new ApiError("Invalid order status.");
     }
+    if (!["CONFIRMED", "CRAFTING", "SHIPPED"].includes(expectedStatus)) {
+      throw new ApiError("Invalid expected order status.");
+    }
     const isAdmin = actor.roles.includes("ADMIN") && actor.aal2;
+    if (!isAdmin && (!actor.roles.includes("SELLER") || !actor.sellerApproved)) {
+      throw new ApiError("Not found.", 404);
+    }
     if (!isAdmin) {
       if (!["CRAFTING", "SHIPPED", "DELIVERED"].includes(status)) {
         throw new ApiError("Not found.", 404);
@@ -1409,20 +1419,25 @@ async function execute(
         .select("order_id")
         .eq("order_id", orderId)
         .eq("seller_id", seller.id)
+        .limit(1)
         .maybeSingle();
       if (assignedError) throw assignedError;
       if (!assigned) throw new ApiError("Not found.", 404);
     }
-    const { data, error } = await admin
-      .from("orders")
-      .update({ status })
-      .eq("id", orderId)
-      .neq("status", "PENDING_PAYMENT")
-      .neq("status", "CANCELLED")
-      .select("id")
-      .maybeSingle();
-    if (error) throw error;
-    if (!data) throw new ApiError("Not found.", 404);
+    const { error } = await admin.rpc("advance_order_fulfillment_status", {
+      p_order_id: orderId,
+      p_expected_status: expectedStatus,
+      p_next_status: status,
+    });
+    if (error) {
+      if (text(record(error).message).includes("ORDER_NOT_FOUND")) {
+        throw new ApiError("Not found.", 404);
+      }
+      if (text(record(error).message).includes("ORDER_STATUS_CONFLICT")) {
+        throw new ApiError("Order status changed. Refresh and try again.", 409);
+      }
+      throw error;
+    }
     return response({ ok: true });
   }
   if (path === "/api/orders/seller") {
@@ -1521,6 +1536,40 @@ async function execute(
       });
     if (variantError) throw variantError;
     return response({ ok: true, productId: product.id });
+  }
+  if (path === "/api/seller/products/update") {
+    const actor = await requireRole(request, "SELLER");
+    const seller = await sellerProfile(actor);
+    const productId = requireText(input.productId, "product ID", 80);
+    const variantId = requireText(input.variantId, "variant ID", 80);
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(productId) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(variantId)
+    ) {
+      throw new ApiError("Invalid product or variant ID.");
+    }
+    if (typeof input.active !== "boolean") {
+      throw new ApiError("Invalid product active status.");
+    }
+    const stockQty = number(input.stockQty, -1);
+    if (!Number.isInteger(stockQty) || stockQty < 0 || stockQty > 10000) {
+      throw new ApiError("Stock must be a whole number between 0 and 10,000.");
+    }
+    const { error } = await admin.rpc("update_seller_product_listing", {
+      p_seller_profile_id: seller.id,
+      p_product_id: productId,
+      p_variant_id: variantId,
+      p_active: input.active,
+      p_stock_qty: stockQty,
+    });
+    if (error) {
+      if (text(record(error).message).includes("PRODUCT_NOT_FOUND") ||
+          text(record(error).message).includes("VARIANT_NOT_FOUND")) {
+        throw new ApiError("Not found.", 404);
+      }
+      throw error;
+    }
+    return response({ ok: true });
   }
   if (path === "/api/seller/onboarding") {
     const actor = await getActor(request);

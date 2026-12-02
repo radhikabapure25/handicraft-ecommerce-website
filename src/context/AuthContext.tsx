@@ -9,6 +9,7 @@ import type {
   OrderStatus,
   Product,
   Role,
+  SellerApplication,
   StorePolicy,
   UserProfileRecord,
 } from '../domain/types';
@@ -77,11 +78,16 @@ interface AuthContextValue {
   quotes: CorporateQuoteRecord[];
   sellerProducts: Product[];
   allUsers: UserProfileRecord[];
+  sellerApplications: SellerApplication[];
   storePolicy: StorePolicy;
   saveOrder: (
     order: Omit<OrderRecord, 'id' | 'createdAtLabel'> & { items: CartLineItem[] }
   ) => Promise<OrderRecord>;
-  updateOrderStatus: (orderId: string, nextStatus: OrderStatus) => Promise<void>;
+  updateOrderStatus: (
+    orderId: string,
+    expectedStatus: OrderStatus,
+    nextStatus: OrderStatus,
+  ) => Promise<void>;
   cancelOrder: (orderId: string, expectedStatus: OrderStatus) => Promise<void>;
   saveCorporateQuote: (quote: Omit<CorporateQuoteRecord, 'id' | 'requesterId' | 'status' | 'createdAtLabel'>) => Promise<void>;
   updateCorporateQuoteStatus: (quoteId: string, status: CorporateQuoteRecord['status']) => Promise<void>;
@@ -99,6 +105,13 @@ interface AuthContextValue {
   updateStorePolicy: (policy: StorePolicy) => Promise<void>;
   approveSellerRole: (targetUid: string, approved: boolean) => Promise<void>;
   requestSellerOnboarding: (studioName: string, pickupPincode: string) => Promise<void>;
+  updateProfile: (input: { displayName: string; phone: string }) => Promise<void>;
+  updateSellerProduct: (input: {
+    productId: string;
+    variantId: string;
+    active: boolean;
+    stockQty: number;
+  }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -190,6 +203,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [quotes, setQuotes] = useState<CorporateQuoteRecord[]>([]);
   const [sellerProducts, setSellerProducts] = useState<Product[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfileRecord[]>([]);
+  const [sellerApplications, setSellerApplications] = useState<SellerApplication[]>([]);
   const [storePolicy, setStorePolicy] = useState<StorePolicy>(DEFAULT_STORE_POLICY);
   const pendingOtpType = useRef<'signup' | 'email' | 'sms'>('email');
   const requestedAuthMethod = useRef<'credentials' | 'otp' | null>(null);
@@ -217,6 +231,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setOrders([]);
         setQuotes([]);
         setAllUsers([]);
+        setSellerApplications([]);
         setSellerProducts([]);
         setActiveWorkspaceRole('CUSTOMER');
         setAuthMethod(null);
@@ -243,7 +258,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               await Promise.all([
                 client
                   .from('profiles')
-                  .select('id,email,display_name')
+                  .select('id,email,display_name,phone_e164')
                   .eq('id', nextUser.id)
                   .maybeSingle(),
                 client.auth.mfa.getAuthenticatorAssuranceLevel(),
@@ -275,8 +290,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               uid: asString(asRecord(profileRow).id),
               displayName: asString(asRecord(profileRow).display_name, 'Handicraft Member'),
               email: asString(asRecord(profileRow).email, nextUser.email ?? ''),
+              emailVerified: Boolean(nextUser.email_confirmed_at),
+              phone: asString(asRecord(profileRow).phone_e164) || undefined,
               roles: roles.length > 0 ? roles : ['CUSTOMER'],
               sellerApproved: seller.status === 'APPROVED',
+              sellerStatus:
+                seller.status === 'PENDING' ||
+                seller.status === 'APPROVED' ||
+                seller.status === 'SUSPENDED'
+                  ? seller.status
+                  : undefined,
               sellerStudioName: asString(seller.studio_name) || undefined,
               pickupPincode: asString(seller.pickup_pincode) || undefined,
             });
@@ -402,7 +425,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .from('products')
         .select('id,slug,seller_id,title,subtitle,description,category,image_url,gallery_images,fulfillment_type,crafting_lead_days,gift_box_eligible,gift_box_size_slot,is_customizable,customization_schema,model_3d_type,rating,review_count,active')
         .is('deleted_at', null);
-      if (!isAdmin) productQuery = productQuery.eq('active', true);
+      if (!isAdmin && !isApprovedSeller) productQuery = productQuery.eq('active', true);
       const { data: productRows, error: productError } = await productQuery;
       if (productError) throw productError;
 
@@ -493,7 +516,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (isAdmin) {
         const { data: profileRows, error: usersError } = await supabase
           .from('profiles')
-          .select('id,email,display_name')
+          .select('id,email,display_name,phone_e164')
           .is('deleted_at', null);
         if (usersError) throw usersError;
         const profileIds = (profileRows ?? []).map((row) => asString(asRecord(row).id)).filter(Boolean);
@@ -530,6 +553,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ] as const;
           })
         );
+        setSellerApplications(
+          (sellerProfileResult.data ?? []).map((value) => {
+            const row = asRecord(value);
+            const userId = asString(row.user_id);
+            const matchingProfile = (profileRows ?? []).find(
+              (profileRow) => asString(asRecord(profileRow).id) === userId,
+            );
+            const status =
+              row.status === 'APPROVED' || row.status === 'SUSPENDED'
+                ? row.status
+                : 'PENDING';
+            return {
+              userId,
+              displayName: asString(asRecord(matchingProfile).display_name, 'Handicraft Member'),
+              email: asString(asRecord(matchingProfile).email),
+              studioName: asString(row.studio_name),
+              pickupPincode: asString(row.pickup_pincode),
+              status,
+            };
+          })
+        );
         setAllUsers(
           (profileRows ?? []).map((value) => {
             const row = asRecord(value);
@@ -539,8 +583,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               uid,
               displayName: asString(row.display_name, 'Handicraft Member'),
               email: asString(row.email),
+              phone: asString(row.phone_e164) || undefined,
               roles: rolesByUser.get(uid) ?? ['CUSTOMER'],
               sellerApproved: seller?.approved ?? false,
+              sellerStatus: seller?.approved ? 'APPROVED' : undefined,
               sellerStudioName: seller?.studioName || undefined,
               pickupPincode: seller?.pincode || undefined,
             };
@@ -548,6 +594,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
       } else {
         setAllUsers([]);
+        setSellerApplications([]);
       }
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : 'Unable to load account data.');
@@ -710,8 +757,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return toOrderRecord(result.order, order.sellerIds);
   };
 
-  const updateOrderStatus = async (orderId: string, nextStatus: OrderStatus) => {
-    await postApi('/api/orders/update-status', { orderId, status: nextStatus });
+  const updateOrderStatus = async (
+    orderId: string,
+    expectedStatus: OrderStatus,
+    nextStatus: OrderStatus
+  ) => {
+    await postApi('/api/orders/update-status', { orderId, expectedStatus, status: nextStatus });
     await refreshRecords();
   };
 
@@ -765,6 +816,57 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const requestSellerOnboarding = async (studioName: string, pickupPincode: string) => {
     await postApi('/api/seller/onboarding', { studioName, pickupPincode });
+    setProfile((current) =>
+      current
+        ? {
+            ...current,
+            sellerStatus: 'PENDING',
+            sellerApproved: false,
+            sellerStudioName: studioName,
+            pickupPincode,
+          }
+        : current,
+    );
+    await refreshRecords();
+  };
+
+  const updateProfile = async (input: { displayName: string; phone: string }) => {
+    if (!authUser) throw new Error('Sign in to update your profile.');
+    const displayName = input.displayName.trim().slice(0, 100);
+    if (displayName.length < 2) throw new Error('Enter a name with at least 2 characters.');
+    const phone = normalizeAuthIdentifier(input.phone);
+    if (!phone.valid || phone.type !== 'phone') {
+      throw new Error(phone.error || 'Enter a valid 10-digit Indian mobile number.');
+    }
+
+    const client = requireSupabase();
+    const { error } = await client
+      .from('profiles')
+      .update({ display_name: displayName, phone_e164: phone.normalized })
+      .eq('id', authUser.id);
+    if (error) throw error;
+
+    setProfile((current) =>
+      current ? { ...current, displayName, phone: phone.normalized } : current,
+    );
+    const { error: metadataError } = await client.auth.updateUser({
+      data: { full_name: displayName, phone_e164: phone.normalized },
+    });
+    if (metadataError) {
+      throw new Error(`Profile saved, but auth metadata could not be synchronized: ${metadataError.message}`);
+    }
+  };
+
+  const updateSellerProduct = async (input: {
+    productId: string;
+    variantId: string;
+    active: boolean;
+    stockQty: number;
+  }) => {
+    if (!Number.isInteger(input.stockQty) || input.stockQty < 0 || input.stockQty > 10000) {
+      throw new Error('Stock must be a whole number between 0 and 10,000.');
+    }
+    await postApi('/api/seller/products/update', input);
     await refreshRecords();
   };
 
@@ -806,6 +908,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         quotes,
         sellerProducts,
         allUsers,
+        sellerApplications,
         storePolicy,
         saveOrder,
         updateOrderStatus,
@@ -816,6 +919,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         updateStorePolicy,
         approveSellerRole,
         requestSellerOnboarding,
+        updateProfile,
+        updateSellerProduct,
       }}
     >
       {children}

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Bell,
@@ -37,6 +38,9 @@ export function NotificationCenter({
 }: NotificationCenterProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [popoverPosition, setPopoverPosition] = useState({ top: 64, left: 12, width: 400 });
   const [readIds, setReadIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -60,18 +64,38 @@ export function NotificationCenter({
 
   useEffect(() => {
     if (!open) return;
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const width = Math.min(400, window.innerWidth - 24);
+      setPopoverPosition({
+        top: rect.bottom + 8,
+        left: Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12)),
+        width,
+      });
+    };
+    updatePosition();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
     const onMouseDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        !containerRef.current?.contains(target)
+        && !popoverRef.current?.contains(target)
+      ) {
         setOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
     document.addEventListener('mousedown', onMouseDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
       document.removeEventListener('mousedown', onMouseDown);
     };
   }, [open]);
@@ -187,6 +211,7 @@ export function NotificationCenter({
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={`Notifications and New Product Alerts (${unreadCount} unread)`}
@@ -202,11 +227,13 @@ export function NotificationCenter({
         )}
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
+          ref={popoverRef}
           role="dialog"
           aria-label="New Product and Email Notifications"
-          className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-12 w-[calc(100vw-24px)] sm:w-[400px] max-h-[82vh] flex flex-col bg-white dark:bg-[#171224] border border-[#E5DEF0] dark:border-[#32294A] rounded-2xl shadow-2xl z-50 overflow-hidden text-[#211B2E] dark:text-[#F5F1FC]"
+          style={{ position: 'fixed', top: popoverPosition.top, left: popoverPosition.left, width: popoverPosition.width }}
+          className="z-[70] flex max-h-[82vh] flex-col overflow-hidden rounded-2xl border border-[#E5DEF0] bg-white text-[#211B2E] shadow-2xl dark:border-[#32294A] dark:bg-[#171224] dark:text-[#F5F1FC]"
         >
           {/* Header */}
           <div className="px-4 py-3.5 border-b border-[#E5DEF0] dark:border-[#2E2642] flex items-center justify-between gap-2 bg-[#FBF9FD] dark:bg-[#130F1F]">
@@ -361,7 +388,8 @@ export function NotificationCenter({
               </div>
             )}
           </form>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

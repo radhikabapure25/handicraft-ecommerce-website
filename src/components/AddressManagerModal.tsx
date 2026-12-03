@@ -71,6 +71,24 @@ interface GeocodingLibrary {
   Geocoder: new () => GeocoderApi;
 }
 
+interface NominatimAddress {
+  house_number?: string;
+  building?: string;
+  road?: string;
+  suburb?: string;
+  neighbourhood?: string;
+  village?: string;
+  town?: string;
+  city?: string;
+  state_district?: string;
+  state?: string;
+  postcode?: string;
+}
+
+interface NominatimResult {
+  address?: NominatimAddress;
+}
+
 interface AddressLocationPickerProps {
   address: AddressFormState;
   mapId: string;
@@ -163,13 +181,19 @@ function addressPatchFromComponents(
     componentValue(components, 'sublocality') ||
     componentValue(components, 'neighborhood');
   const route = componentValue(components, 'route');
+  const flatHouse = componentValue(components, 'street_number')
+    || componentValue(components, 'premise');
+  const areaStreet = [sublocality, route].filter(Boolean).join(', ');
+  const city = componentValue(components, 'locality')
+    || componentValue(components, 'administrative_area_level_2');
+  const state = componentValue(components, 'administrative_area_level_1');
+  const pincode = componentValue(components, 'postal_code').replace(/\D/g, '').slice(0, 6);
   return {
-    areaStreet: [sublocality, route].filter(Boolean).join(', '),
-    city:
-      componentValue(components, 'locality') ||
-      componentValue(components, 'administrative_area_level_2'),
-    state: componentValue(components, 'administrative_area_level_1'),
-    pincode: componentValue(components, 'postal_code').slice(0, 6),
+    ...(flatHouse ? { flatHouse } : {}),
+    ...(areaStreet ? { areaStreet } : {}),
+    ...(city ? { city } : {}),
+    ...(state ? { state } : {}),
+    ...(pincode ? { pincode } : {}),
   };
 }
 
@@ -189,33 +213,85 @@ function AddressLocationPicker({
     lat: address.latitude ?? 20.5937,
     lng: address.longitude ?? 78.9629,
   }));
+  const addressRef = useRef(address);
+  addressRef.current = address;
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
 
-  const reverseGeocode = (location: { lat: number; lng: number }) => {
+  const reverseGeocode = async (location: { lat: number; lng: number }) => {
     const library = geocodingLibrary as unknown as GeocodingLibrary | null;
-    if (!library) {
-      setLocationMessage('Map lookup is not ready. Enter the address and PIN manually.');
-      return;
+    let googleComponents: AddressComponents | undefined;
+    if (library) {
+      try {
+        googleComponents = await new Promise<AddressComponents | undefined>((resolve) => {
+          new library.Geocoder().geocode({ location }, (results, status) => {
+            if (status === 'OK' && results?.[0]?.address_components) {
+              resolve(results[0].address_components);
+              return;
+            }
+            if (status === 'OVER_QUERY_LIMIT' || status === 'REQUEST_DENIED') {
+              window.dispatchEvent(new Event('gmp-quota-exceeded'));
+            }
+            resolve(undefined);
+          });
+        });
+      } catch {
+        googleComponents = undefined;
+      }
     }
 
-    new library.Geocoder().geocode({ location }, (results, status) => {
-      if (status !== 'OK' || !results?.[0]) {
-        if (
-          status === 'OVER_QUERY_LIMIT' ||
-          status === 'REQUEST_DENIED'
-        ) {
-          window.dispatchEvent(new Event('gmp-quota-exceeded'));
-        }
-        setLocationMessage('Could not look up this pin. You can enter the address manually.');
-        return;
-      }
+    if (googleComponents) {
+      const patch = addressPatchFromComponents(googleComponents);
+      const { flatHouse, ...addressPatch } = patch;
       onAddressChange({
-        ...addressPatchFromComponents(results[0].address_components),
+        ...addressPatch,
+        ...(!addressRef.current.flatHouse.trim() && flatHouse ? { flatHouse } : {}),
         latitude: location.lat,
         longitude: location.lng,
       });
-      setLocationMessage(null);
-    });
+      const placeName = patch.areaStreet?.split(',')[0] || patch.city || 'your location';
+      setLocationMessage(`Location captured: ${placeName}${patch.pincode ? ` · ${patch.pincode}` : ''}`);
+      return;
+    }
+
+    try {
+      const url = new URL('https://nominatim.openstreetmap.org/reverse');
+      url.search = new URLSearchParams({
+        format: 'jsonv2',
+        lat: String(location.lat),
+        lon: String(location.lng),
+        addressdetails: '1',
+      }).toString();
+      const response = await fetch(url, { headers: { 'Accept-Language': 'en' } });
+      if (!response.ok) throw new Error(`Reverse geocoding returned ${response.status}.`);
+      const result = await response.json() as NominatimResult;
+      const resultAddress = result.address;
+      if (!resultAddress) throw new Error('No address details were returned.');
+
+      const areaStreet = [
+        resultAddress.road,
+        resultAddress.suburb,
+        resultAddress.neighbourhood,
+        resultAddress.village,
+        resultAddress.town,
+      ].filter((part, index, parts): part is string => Boolean(part) && parts.indexOf(part) === index).join(', ');
+      const city = resultAddress.city || resultAddress.town || resultAddress.state_district || '';
+      const pincode = (resultAddress.postcode ?? '').replace(/\D/g, '').slice(0, 6);
+      const flatHouse = resultAddress.house_number || resultAddress.building || '';
+      const patch: Partial<AddressFormState> = {
+        ...(areaStreet ? { areaStreet } : {}),
+        ...(city ? { city } : {}),
+        ...(resultAddress.state ? { state: resultAddress.state } : {}),
+        ...(pincode ? { pincode } : {}),
+        ...(flatHouse && !addressRef.current.flatHouse.trim() ? { flatHouse } : {}),
+        latitude: location.lat,
+        longitude: location.lng,
+      };
+      onAddressChange(patch);
+      const placeName = areaStreet.split(',')[0] || city || 'your location';
+      setLocationMessage(`Location captured: ${placeName}${pincode ? ` · ${pincode}` : ''}`);
+    } catch {
+      setLocationMessage('Location captured, but address lookup failed. Enter the address and PIN manually.');
+    }
   };
 
   useEffect(() => {
@@ -236,8 +312,11 @@ function AddressLocationPicker({
       }
       const next = { lat: point.lat(), lng: point.lng() };
       setMarker(next);
+      const patch = addressPatchFromComponents(place.address_components);
+      const { flatHouse, ...addressPatch } = patch;
       onAddressChange({
-        ...addressPatchFromComponents(place.address_components),
+        ...addressPatch,
+        ...(!addressRef.current.flatHouse.trim() && flatHouse ? { flatHouse } : {}),
         latitude: next.lat,
         longitude: next.lng,
       });
@@ -364,6 +443,7 @@ export function AddressManagerModal({
   const [busyAddressId, setBusyAddressId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pinStatus, setPinStatus] = useState<string | null>(null);
+  const [pinLookupRevision, setPinLookupRevision] = useState(0);
 
   useEffect(() => {
     if (!open || mapsApiKey) return;
@@ -400,7 +480,7 @@ export function AddressManagerModal({
         .catch(() => setPinStatus('Serviceability check unavailable. You can still save this PIN.'));
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [form.pincode]);
+  }, [form.pincode, pinLookupRevision]);
 
   useEffect(() => {
     if (!open) {
@@ -599,7 +679,10 @@ export function AddressManagerModal({
                 <AddressLocationPicker
                   address={form}
                   mapId={mapsMapId}
-                  onAddressChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
+                  onAddressChange={(patch) => {
+                    setForm((current) => ({ ...current, ...patch }));
+                    if (patch.pincode) setPinLookupRevision((revision) => revision + 1);
+                  }}
                 />
               </APIProvider>
             ) : (

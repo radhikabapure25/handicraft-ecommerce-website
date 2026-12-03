@@ -23,6 +23,24 @@ test("loads the boutique storefront and catalog search", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("notification dropdown stays open until dismissed", async ({ page }) => {
+  const notificationButton = page.getByRole("button", {
+    name: /notifications and new product alerts/i,
+  });
+  await notificationButton.click();
+  const dialog = page.getByRole("dialog", {
+    name: "New Product and Email Notifications",
+  });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await notificationButton.click();
+  await expect(dialog).toBeVisible();
+  await page.getByRole("heading", { name: /handmade gifts/i }).click();
+  await expect(dialog).toBeHidden();
+});
+
 test("opens product details and returns to storefront", async ({ page }) => {
   const product = page
     .getByRole("button", { name: /view details for/i })

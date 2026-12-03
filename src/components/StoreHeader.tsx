@@ -138,7 +138,7 @@ export function StoreHeader({
     ? `${addressLabel} · ${activeAddress.city}`
     : addressLabel;
   return (
-    <header className="sticky top-0 z-30 border-b border-[#E5DEF0] bg-white/95 text-[#211B2E] shadow-sm backdrop-blur dark:border-[#2E2642] dark:bg-[#151022]/95 dark:text-[#F5F1FC]">
+    <header className="sticky top-0 z-50 border-b border-[#E5DEF0] bg-white/95 text-[#211B2E] shadow-sm backdrop-blur dark:border-[#2E2642] dark:bg-[#151022]/95 dark:text-[#F5F1FC]">
       <div className="mx-auto flex max-w-[1500px] items-center gap-2 px-3 py-2 sm:gap-3 sm:px-5 lg:px-7">
         <button
           type="button"

@@ -224,11 +224,12 @@ function orderDeliveryDetails(
   expectedCustomerName?: string,
 ): OrderDeliveryDetails {
   const body = record(value);
-  const hasPhone = body.customerPhone !== undefined && body.customerPhone !== null;
-  const hasAddress = body.deliveryAddress !== undefined &&
-    body.deliveryAddress !== null;
-  const hasText = body.deliveryAddressText !== undefined &&
-    body.deliveryAddressText !== null;
+  const hasPhone =
+    body.customerPhone !== undefined && body.customerPhone !== null;
+  const hasAddress =
+    body.deliveryAddress !== undefined && body.deliveryAddress !== null;
+  const hasText =
+    body.deliveryAddressText !== undefined && body.deliveryAddressText !== null;
   const provided = hasPhone || hasAddress || hasText;
 
   let customerPhone: string | null = null;
@@ -261,7 +262,9 @@ function orderDeliveryDetails(
       throw new ApiError("Enter a valid +91 Indian mobile number.");
     }
     if (customerPhone && customerPhone !== addressPhone) {
-      throw new ApiError("Customer phone must match the delivery address phone.");
+      throw new ApiError(
+        "Customer phone must match the delivery address phone.",
+      );
     }
 
     const addressPincode = requireText(rawAddress.pincode, "delivery PIN", 6);
@@ -289,7 +292,13 @@ function orderDeliveryDetails(
     deliveryAddress = {
       ...(labelValue ? { label: labelValue } : {}),
       ...(labelValue === "Other" && rawAddress.customLabel
-        ? { customLabel: requireText(rawAddress.customLabel, "custom address label", 60) }
+        ? {
+            customLabel: requireText(
+              rawAddress.customLabel,
+              "custom address label",
+              60,
+            ),
+          }
         : {}),
       recipientName,
       phone: addressPhone,
@@ -307,9 +316,15 @@ function orderDeliveryDetails(
   }
 
   if (hasText) {
-    const suppliedText = requireText(body.deliveryAddressText, "delivery address text", 600);
+    const suppliedText = requireText(
+      body.deliveryAddressText,
+      "delivery address text",
+      600,
+    );
     if (deliveryAddressText && suppliedText !== deliveryAddressText) {
-      throw new ApiError("Formatted delivery address does not match the address fields.");
+      throw new ApiError(
+        "Formatted delivery address does not match the address fields.",
+      );
     }
     deliveryAddressText = suppliedText;
   }
@@ -1190,7 +1205,8 @@ async function verifyPayment(
       deliveryUpdate.delivery_address_json = deliveryDetails.deliveryAddress;
     }
     if (deliveryDetails.deliveryAddressText !== null) {
-      deliveryUpdate.delivery_address_text = deliveryDetails.deliveryAddressText;
+      deliveryUpdate.delivery_address_text =
+        deliveryDetails.deliveryAddressText;
     }
     const { data: updatedOrder, error: addressUpdateError } = await admin
       .from("orders")
@@ -1581,7 +1597,11 @@ async function execute(
     const orderId = requireText(input.orderId, "order ID", 80);
     const status = input.status as OrderStatus;
     const expectedStatus = input.expectedStatus as OrderStatus;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(orderId)) {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        orderId,
+      )
+    ) {
       throw new ApiError("Invalid order ID.");
     }
     if (!["CRAFTING", "SHIPPED", "DELIVERED"].includes(status)) {
@@ -1591,7 +1611,10 @@ async function execute(
       throw new ApiError("Invalid expected order status.");
     }
     const isAdmin = actor.roles.includes("ADMIN") && actor.aal2;
-    if (!isAdmin && (!actor.roles.includes("SELLER") || !actor.sellerApproved)) {
+    if (
+      !isAdmin &&
+      (!actor.roles.includes("SELLER") || !actor.sellerApproved)
+    ) {
       throw new ApiError("Not found.", 404);
     }
     if (!isAdmin) {
@@ -1728,8 +1751,12 @@ async function execute(
     const productId = requireText(input.productId, "product ID", 80);
     const variantId = requireText(input.variantId, "variant ID", 80);
     if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(productId) ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(variantId)
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        productId,
+      ) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        variantId,
+      )
     ) {
       throw new ApiError("Invalid product or variant ID.");
     }
@@ -1748,8 +1775,10 @@ async function execute(
       p_stock_qty: stockQty,
     });
     if (error) {
-      if (text(record(error).message).includes("PRODUCT_NOT_FOUND") ||
-          text(record(error).message).includes("VARIANT_NOT_FOUND")) {
+      if (
+        text(record(error).message).includes("PRODUCT_NOT_FOUND") ||
+        text(record(error).message).includes("VARIANT_NOT_FOUND")
+      ) {
         throw new ApiError("Not found.", 404);
       }
       throw error;
@@ -1919,37 +1948,41 @@ async function execute(
   }
   if (path === "/api/maps/grounding") {
     const queryText = requireText(input.query, "map query", 300);
-    const apiKey = Deno.env.get("GEMINI_API_KEY")?.trim();
-    if (!apiKey)
-      throw new ApiError(
-        "Gemini API key is not configured in Supabase secrets.",
-        503,
-      );
-    const ai = new GoogleGenAI({ apiKey });
-    const city = text(input.city);
-    const prompt = city
-      ? `For someone shopping or shipping handcrafted Indian gifts in ${city}, India: ${queryText}. Provide practical place recommendations.`
-      : `For handcrafted gifting and artisan craft studios in India: ${queryText}. Provide practical place recommendations.`;
-    const result = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: prompt,
-      config: { tools: [{ googleMaps: {} }] },
+    const city = text(input.city).trim() || "India";
+    const prompt = `For someone shopping or shipping handcrafted Indian gifts in ${city}, India: ${queryText}. Provide concise, practical local craft studio and courier recommendations in 3-4 sentences.`;
+
+    const result = await generateOpenRouterReply({
+      apiKey: Deno.env.get("OPENROUTER_API_KEY"),
+      httpReferer: Deno.env.get("APP_URL"),
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are a concise, helpful Indian handicraft studio and shipping guide. Give practical local craft area and courier recommendations without inventing fake store phone numbers or prices.",
+        },
+        {
+          role: "user",
+          content: prompt,
+        },
+      ],
+      fastMode: true,
     });
-    const chunks =
-      result.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-    const places = chunks.flatMap((chunk) => {
-      const maps = record(chunk).maps;
-      if (!maps) return [];
-      const map = record(maps);
-      const uri = text(map.uri);
-      return uri
-        ? [{ title: text(map.title, "View on Google Maps"), uri }]
-        : [];
-    });
+
+    const mapsSearchQuery = encodeURIComponent(
+      city !== "India"
+        ? `${queryText} in ${city}, India`
+        : `${queryText} India`,
+    );
+
     return response({
       text:
-        result.text || "No grounded map details were returned for this query.",
-      places,
+        result.reply || "No local guide details were returned for this query.",
+      places: [
+        {
+          title: `Open "${queryText}" in ${city} on Google Maps`,
+          uri: `https://www.google.com/maps/search/?api=1&query=${mapsSearchQuery}`,
+        },
+      ],
     });
   }
   if (

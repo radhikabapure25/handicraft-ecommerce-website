@@ -8,6 +8,12 @@ test("loads the boutique storefront and catalog search", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: /handmade gifts/i }),
   ).toBeVisible();
+  await expect(page.getByLabel("Search handcrafted gifts")).toHaveAttribute(
+    "placeholder",
+    'Try "lavender candle"',
+  );
+  await expect(page.getByRole("button", { name: "lavender candle" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "gift for mom" })).toBeVisible();
   const searchInput = page.getByLabel("Search catalog").first();
   await expect(searchInput).toBeVisible();
   await searchInput.fill("ceramic");

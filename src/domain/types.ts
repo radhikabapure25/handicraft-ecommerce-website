@@ -33,6 +33,14 @@ export type ProductCategory =
   | 'Hampers'
   | 'Keepsakes';
 
+export type ProductOccasion =
+  | 'Birthday'
+  | 'Anniversary'
+  | 'Wedding'
+  | "Mother's Day"
+  | 'Festive'
+  | 'Housewarming';
+
 export type ThreeDModelType =
   | 'satin_bouquet'
   | 'ceramic_mug'
@@ -99,6 +107,11 @@ export interface Product {
   category: ProductCategory;
   imageUrl: string;
   galleryImages?: string[];
+  tags?: string[];
+  occasions?: ProductOccasion[];
+  materials?: string[];
+  originCity?: string;
+  stockCount: number;
   fulfillmentType: FulfillmentType;
   craftingLeadDays: number;
   giftBoxEligible: boolean;
@@ -124,6 +137,8 @@ export interface CartLineItem {
   unitPriceInr: number;
   weightGrams: number;
   quantity: number;
+  giftMessage?: string;
+  giftWrapIncluded?: boolean;
   fulfillmentType: FulfillmentType;
   craftingLeadDays: number;
   isCustomizable: boolean;

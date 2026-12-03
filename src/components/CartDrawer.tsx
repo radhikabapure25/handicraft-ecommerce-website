@@ -14,6 +14,7 @@ import {
 import {
   evaluateCartFulfillmentAndCod,
   formatInr,
+  getProductDeliveryDateLabel,
   isValidIndianPincode,
 } from "../domain/commerce";
 import { getPaymentRailLabel } from "../domain/paymentRails";
@@ -462,6 +463,14 @@ export function CartDrawer({
                     </span>{" "}
                     {confirmedOrder.estimatedDeliveryText}
                   </p>
+                  {confirmedOrder.items?.some((item) => item.giftMessage?.trim()) && (
+                    <div className="pt-2">
+                      <p className="font-semibold">Gift messages</p>
+                      {confirmedOrder.items.filter((item) => item.giftMessage?.trim()).map((item) => (
+                        <p key={item.compositeKey} className="text-xs">{item.title}: “{item.giftMessage}”</p>
+                      ))}
+                    </div>
+                  )}
                   <p>
                     <span className="text-[#5A5268] dark:text-[#BFB5D4]">
                       Payment:
@@ -566,9 +575,16 @@ export function CartDrawer({
                             <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4]">
                               {item.variantLabel} ·{" "}
                               {item.fulfillmentType === "READY_TO_SHIP"
-                                ? "Ready now (1d)"
+                                ? "Ready to ship"
                                 : `Handmade (${item.craftingLeadDays}d)`}
                             </p>
+                            <p className="mt-1 text-[11px] font-medium text-[#5E43A6] dark:text-[#C4AEFA]">
+                              {getProductDeliveryDateLabel(item.craftingLeadDays, pincode, pinInfo)
+                                ? `Estimated delivery by ${getProductDeliveryDateLabel(item.craftingLeadDays, pincode, pinInfo)}`
+                                : 'Enter a serviceable PIN for an estimated delivery date.'}
+                            </p>
+                            {item.giftWrapIncluded !== false && <p className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-400">Complimentary gift wrap included</p>}
+                            {item.giftMessage?.trim() && <p className="mt-1 truncate text-[11px] text-[#5A5268] dark:text-[#BFB5D4]">Gift message: {item.giftMessage}</p>}
                           </div>
                           <p className="font-mono text-sm font-semibold tabular-nums text-[#211B2E] dark:text-[#F5F1FC]">
                             {formatInr(item.unitPriceInr * item.quantity)}

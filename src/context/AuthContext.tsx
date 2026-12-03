@@ -532,6 +532,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             customizationSchema: customization,
             model3DType: asString(row.model_3d_type, 'photo_frame') as Product['model3DType'],
             variants: variantsByProduct.get(id) ?? [],
+            stockCount: Math.max(
+              0,
+              ...(variantsByProduct.get(id) ?? []).map((variant) => variant.stockQty),
+            ),
             rating: asNumber(row.rating),
             reviewCount: asNumber(row.review_count),
             active: Boolean(row.active),
@@ -838,7 +842,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       pincode: order.destPincode,
     });
     if (!result.order) throw new Error('The order service did not return a saved order.');
-    return toOrderRecord(result.order, order.sellerIds);
+    return toOrderRecord(result.order, order.sellerIds, order.items);
   };
 
   const updateOrderStatus = async (

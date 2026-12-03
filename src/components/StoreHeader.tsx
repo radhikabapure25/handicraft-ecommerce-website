@@ -13,6 +13,7 @@ import type {
   Product,
   ProductCategory,
   SavedAddress,
+  CartLineItem,
 } from '../domain/types';
 import type { SaturdayOfferStatus } from '../domain/saturdayOffers';
 import { NotificationCenter } from './NotificationCenter';
@@ -24,10 +25,14 @@ interface StoreHeaderProps {
   profileName?: string;
   isAuthenticated: boolean;
   selectedAddress: SavedAddress | null;
+  savedAddresses: SavedAddress[];
   pincode: string;
   city?: string;
   wishlistCount: number;
   cartCount: number;
+  cartItems: CartLineItem[];
+  cartSubtotalInr: number;
+  freeShippingThresholdInr: number;
   darkMode: boolean;
   saturdayOffer: SaturdayOfferStatus;
   onNavigate: (path: string) => void;
@@ -53,10 +58,14 @@ export function StoreHeader({
   profileName,
   isAuthenticated,
   selectedAddress,
+  savedAddresses,
   pincode,
   city,
   wishlistCount,
   cartCount,
+  cartItems,
+  cartSubtotalInr,
+  freeShippingThresholdInr,
   darkMode,
   saturdayOffer,
   onNavigate,
@@ -70,6 +79,7 @@ export function StoreHeader({
   const [category, setCategory] = useState<CatalogCategory>('All');
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [cartPreviewOpen, setCartPreviewOpen] = useState(false);
 
   const suggestions = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -79,7 +89,18 @@ export function StoreHeader({
         if (!product.active || (category !== 'All' && product.category !== category)) {
           return false;
         }
-        return `${product.title} ${product.subtitle} ${product.category} ${product.sellerName}`
+        return [
+          product.title,
+          product.subtitle,
+          product.description,
+          product.category,
+          product.sellerName,
+          product.vendorDetails?.studioName,
+          product.originCity,
+          ...(product.tags ?? []),
+          ...(product.occasions ?? []),
+          ...(product.materials ?? []),
+        ].filter(Boolean).join(' ')
           .toLowerCase()
           .includes(normalized);
       })
@@ -100,9 +121,10 @@ export function StoreHeader({
     onNavigate('/');
   };
 
-  const addressName = selectedAddress?.recipientName || profileName || 'Guest';
-  const addressLocation = selectedAddress
-    ? `${selectedAddress.label} · ${selectedAddress.pincode}`
+  const activeAddress = selectedAddress ?? savedAddresses.find((address) => address.isDefault) ?? null;
+  const addressName = activeAddress?.recipientName || profileName || 'Guest';
+  const addressLocation = activeAddress
+    ? `${activeAddress.label === 'Other' ? activeAddress.customLabel || 'Other' : activeAddress.label} · ${activeAddress.pincode}`
     : `${city || 'Bengaluru'} ${pincode}`;
   const firstName = profileName?.trim().split(/\s+/)[0];
 
@@ -154,7 +176,7 @@ export function StoreHeader({
             }}
             onFocus={() => setSearchOpen(true)}
             onBlur={() => window.setTimeout(() => setSearchOpen(false), 120)}
-            placeholder="Search handcrafted gifts"
+            placeholder={'Try "lavender candle"'}
             className="min-w-0 flex-1 rounded-l-lg border border-[#E5DEF0] bg-white px-3 py-2 text-sm outline-none placeholder:text-[#8E859E] focus:border-[#5E43A6] md:rounded-l-none dark:border-[#32294A] dark:bg-[#1E182E] dark:text-[#F5F1FC]"
           />
           <button
@@ -199,40 +221,18 @@ export function StoreHeader({
           )}
         </form>
 
-        <nav className="hidden shrink-0 items-center gap-1 xl:flex" aria-label="Account and orders">
+        <nav className="hidden shrink-0 items-center gap-1 sm:flex" aria-label="Account and orders">
           <button
             type="button"
             onClick={() => isAuthenticated ? onNavigate('/orders') : onOpenAuth()}
             className="rounded-md px-2 py-1 text-left hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]"
           >
             <span className="block text-[10px]">Hello, {isAuthenticated ? firstName || 'Customer' : 'Sign In'}</span>
-            <span className="block text-xs font-semibold">Account &amp; Profile</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/orders')}
-            className="rounded-md px-2 py-1 text-left hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]"
-          >
-            <span className="block text-[10px]">Returns</span>
-            <span className="block text-xs font-semibold">&amp; Orders</span>
+            <span className="block text-xs font-semibold">Account &amp; Orders</span>
           </button>
         </nav>
 
         <div className="flex shrink-0 items-center gap-1">
-          <NotificationCenter
-            products={products}
-            saturdayOffer={saturdayOffer}
-            onInspectProductSlug={(slug) => onNavigate(`/product/${encodeURIComponent(slug)}`)}
-            onOpenOffers={() => onNavigate('/offers')}
-          />
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="hidden rounded-lg border border-[#E5DEF0] p-2 hover:bg-[#F3EFFA] sm:inline-flex dark:border-[#32294A] dark:hover:bg-[#2B2242]"
-          >
-            {darkMode ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#5E43A6]" />}
-          </button>
           <button
             type="button"
             onClick={onOpenWishlist}
@@ -242,16 +242,55 @@ export function StoreHeader({
             <Heart className="h-4 w-4" fill={wishlistCount ? 'currentColor' : 'none'} />
             {wishlistCount > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[#5E43A6] px-1 text-center text-[9px] leading-4 text-white">{wishlistCount}</span>}
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/cart')}
-            aria-label={`Open cart (${cartCount} items)`}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#5E43A6] px-2.5 py-2 text-xs font-semibold text-white hover:bg-[#4B338C] sm:px-3"
+          <div
+            className="relative"
+            onMouseEnter={() => setCartPreviewOpen(true)}
+            onMouseLeave={() => setCartPreviewOpen(false)}
+            onFocus={() => setCartPreviewOpen(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCartPreviewOpen(false);
+            }}
           >
-            <ShoppingBag className="h-4 w-4" />
-            <span className="hidden sm:inline">Cart</span>
-            <span className="tabular-nums">{cartCount}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/cart')}
+              aria-label={`Open cart (${cartCount} items)`}
+              aria-expanded={cartPreviewOpen}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#5E43A6] px-2.5 py-2 text-xs font-semibold text-white hover:bg-[#4B338C] sm:px-3"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              <span className="hidden sm:inline">Cart</span>
+              <span className="tabular-nums">{cartCount}</span>
+            </button>
+            {cartPreviewOpen && (
+              <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-[#E5DEF0] bg-white p-3 text-[#211B2E] shadow-xl dark:border-[#32294A] dark:bg-[#1A1527] dark:text-[#F5F1FC]" role="region" aria-label="Cart preview">
+                {cartItems.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-[#5A5268] dark:text-[#BFB5D4]">Your cart is empty.</p>
+                ) : (
+                  <>
+                    <ul className="max-h-56 space-y-2 overflow-y-auto">
+                      {cartItems.slice(0, 5).map((item) => (
+                        <li key={item.compositeKey} className="flex items-center gap-2 text-xs">
+                          <img src={item.imageUrl} alt="" className="h-10 w-10 rounded object-cover" />
+                          <span className="min-w-0 flex-1 truncate">{item.title} ×{item.quantity}</span>
+                          <span className="shrink-0">{formatInr(item.unitPriceInr * item.quantity)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-3 border-t border-[#E5DEF0] pt-3 text-xs dark:border-[#32294A]">
+                      <p className="flex justify-between font-semibold"><span>Subtotal</span><span>{formatInr(cartSubtotalInr)}</span></p>
+                      <p className="mt-1 text-[#5A5268] dark:text-[#BFB5D4]">
+                        {cartSubtotalInr >= freeShippingThresholdInr
+                          ? 'Free shipping unlocked'
+                          : `${formatInr(freeShippingThresholdInr - cartSubtotalInr)} until free shipping`}
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => onNavigate('/cart')} className="mt-3 w-full rounded-lg bg-[#5E43A6] px-3 py-2 text-xs font-semibold text-white hover:bg-[#4B338C]">View Cart</button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -272,6 +311,20 @@ export function StoreHeader({
         <button type="button" onClick={() => onNavigate('/offers')} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#5E43A6] hover:bg-[#F3EFFA] dark:text-[#C4AEFA] dark:hover:bg-[#2B2242]">Saturday 15% Off</button>
         <button type="button" onClick={() => onNavigate('/map')} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]">Artisan Map</button>
         <button type="button" onClick={() => onNavigate('/corporate')} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]">Bulk Gifts</button>
+        <NotificationCenter
+          products={products}
+          saturdayOffer={saturdayOffer}
+          onInspectProductSlug={(slug) => onNavigate(`/product/${encodeURIComponent(slug)}`)}
+          onOpenOffers={() => onNavigate('/offers')}
+        />
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="inline-flex shrink-0 rounded-lg border border-[#E5DEF0] p-2 hover:bg-[#F3EFFA] dark:border-[#32294A] dark:hover:bg-[#2B2242]"
+        >
+          {darkMode ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#5E43A6]" />}
+        </button>
         <button type="button" onClick={() => isAuthenticated ? onNavigate('/orders') : onOpenAuth()} className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium hover:bg-[#F3EFFA] xl:hidden dark:hover:bg-[#2B2242]">
           <UserCircle2 className="h-3.5 w-3.5" /> Account
         </button>

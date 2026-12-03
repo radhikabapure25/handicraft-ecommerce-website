@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Heart, Moon, ShoppingBag, Sun, UserCircle2, X } from "lucide-react";
 import { INITIAL_CATALOG } from "./domain/catalog";
-import { computeCompositeCartKey } from "./domain/commerce";
+import { computeCompositeCartKey, formatInr } from "./domain/commerce";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { BoutiqueStorefront } from "./components/BoutiqueStorefront";
@@ -179,6 +179,7 @@ function HandicraftAppShell() {
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogCategory, setCatalogCategory] = useState<CatalogCategory>('All');
+  const [catalogStudio, setCatalogStudio] = useState<string | null>(null);
   const [catalogSearchRevision, setCatalogSearchRevision] = useState(0);
   const roles = profile?.roles ?? [];
 
@@ -709,7 +710,9 @@ function HandicraftAppShell() {
   };
 
   const handleQuickAdd = (product: Product) => {
+    if (product.stockCount <= 0) return;
     const variant = product.variants[0];
+    if (!variant || variant.stockQty <= 0) return;
     const compositeKey = computeCompositeCartKey(
       product.id,
       variant.id,
@@ -729,6 +732,7 @@ function HandicraftAppShell() {
         unitPriceInr: variant.priceInr,
         weightGrams: variant.weightGrams,
         quantity: 1,
+        giftWrapIncluded: true,
         fulfillmentType: product.fulfillmentType,
         craftingLeadDays: product.craftingLeadDays,
         isCustomizable: product.isCustomizable,
@@ -754,6 +758,32 @@ function HandicraftAppShell() {
     setCartItems((prev) =>
       prev.filter((item) => item.compositeKey !== compositeKey),
     );
+  };
+
+  const handleUpdateGiftMessage = (compositeKey: string, giftMessage: string) => {
+    setCartItems((current) => current.map((item) =>
+      item.compositeKey === compositeKey ? { ...item, giftMessage } : item,
+    ));
+  };
+
+  const handleToggleGiftWrap = (compositeKey: string, giftWrapIncluded: boolean) => {
+    setCartItems((current) => current.map((item) =>
+      item.compositeKey === compositeKey ? { ...item, giftWrapIncluded } : item,
+    ));
+  };
+
+  const handleNotifyMe = (productId: string) => {
+    const saved = window.localStorage.getItem('handicraft_stock_alerts_v1');
+    let ids: string[] = [];
+    if (saved) {
+      try {
+        const parsed: unknown = JSON.parse(saved);
+        ids = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+      } catch {
+        ids = [];
+      }
+    }
+    window.localStorage.setItem('handicraft_stock_alerts_v1', JSON.stringify(Array.from(new Set([...ids, productId]))));
   };
 
   const cartSummary = useMemo(() => {
@@ -821,17 +851,25 @@ function HandicraftAppShell() {
         profileName={profile?.displayName || user?.displayName || credentialUser?.displayName}
         isAuthenticated={isAuthenticated}
         selectedAddress={selectedAddress}
+        savedAddresses={addresses}
         pincode={pincode}
         city={pinInfo?.city}
         wishlistCount={wishlistIds.length}
         cartCount={totalBagCount}
+        cartItems={cartItems}
+        cartSubtotalInr={cartItems.reduce((sum, item) => sum + item.unitPriceInr * item.quantity, 0)}
+        freeShippingThresholdInr={storePolicy.freeShippingThresholdInr}
         darkMode={darkMode}
         saturdayOffer={saturdayOffer}
         onNavigate={navigateToPath}
-        onSelectCategory={setCatalogCategory}
+        onSelectCategory={(category) => {
+          setCatalogCategory(category);
+          setCatalogStudio(null);
+        }}
         onSearchSubmit={(query, category) => {
           setCatalogSearch(query);
           setCatalogCategory(category);
+          setCatalogStudio(null);
           setCatalogSearchRevision((revision) => revision + 1);
         }}
         onOpenAddressManager={() => setAddressManagerOpen(true)}
@@ -1029,11 +1067,17 @@ function HandicraftAppShell() {
             products={allProducts}
             pincode={pincode}
             pinInfo={pinInfo}
+            saturdayOffer={saturdayOffer}
             searchQuery={catalogSearch}
             selectedCategory={catalogCategory}
+            selectedStudio={catalogStudio}
             searchRevision={catalogSearchRevision}
             onSearchQueryChange={setCatalogSearch}
-            onSelectCategory={setCatalogCategory}
+            onSelectCategory={(category) => {
+              setCatalogCategory(category);
+              setCatalogStudio(null);
+            }}
+            onSelectStudio={setCatalogStudio}
             onPincodeChecked={(pin, info) => {
               setPincode(pin);
               setPinInfo(info);
@@ -1045,6 +1089,7 @@ function HandicraftAppShell() {
             onQuickAdd={handleQuickAdd}
             wishlistIds={wishlistIds}
             onToggleWishlist={handleToggleWishlist}
+            onNotifyMe={handleNotifyMe}
             onOpenGiftBoxStudio={() => setRoute("studio")}
             onOpenOfferPage={() => setRoute("offer")}
             onOpenCorporatePage={() => setRoute("corporate")}
@@ -1093,17 +1138,29 @@ function HandicraftAppShell() {
         {route === "pdp" && selectedProduct && (
           <ProductDetailPage
             product={selectedProduct}
+            products={allProducts}
             pincode={pincode}
             pinInfo={pinInfo}
             saturdayOffer={saturdayOffer}
+            storePolicy={storePolicy}
             wishlistIds={wishlistIds}
             onPincodeChecked={(pin, info) => {
               setPincode(pin);
               setPinInfo(info);
             }}
             onToggleWishlist={handleToggleWishlist}
+            onBrowseStudio={(studioName) => {
+              setCatalogStudio(studioName);
+              setCatalogSearch('');
+              navigateToRoute('boutique');
+            }}
+            onSelectRelatedProduct={(product) => {
+              setSelectedProduct(product);
+              navigateToPath(`/product/${encodeURIComponent(product.slug)}`);
+            }}
             onAddToCart={(item) => upsertCartItems([item], false)}
             onBuyNow={addItemsForBuyNow}
+            onNotifyMe={handleNotifyMe}
             onBackToShop={() => navigateToRoute('boutique')}
             onGoToCart={() => navigateToRoute('cart')}
           />
@@ -1115,6 +1172,7 @@ function HandicraftAppShell() {
             pincode={pincode}
             pinInfo={pinInfo}
             selectedAddress={selectedAddress}
+            wishlistIds={wishlistIds}
             storePolicy={storePolicy}
             saturdayOffer={saturdayOffer}
             onNavigate={navigateToPath}
@@ -1126,6 +1184,8 @@ function HandicraftAppShell() {
             onUpdateQty={handleUpdateQty}
             onRemoveItem={handleRemoveItem}
             onToggleWishlist={handleToggleWishlist}
+            onUpdateGiftMessage={handleUpdateGiftMessage}
+            onToggleGiftWrap={handleToggleGiftWrap}
           />
         )}
 
@@ -1166,6 +1226,17 @@ function HandicraftAppShell() {
         )}
         </Suspense>
       </main>
+
+      {cartItems.length > 0 && (route === 'boutique' || route === 'pdp') && (
+        <button
+          type="button"
+          onClick={() => navigateToRoute('cart')}
+          className="fixed bottom-4 left-4 right-20 z-40 flex min-h-11 items-center justify-between gap-3 rounded-xl bg-[#211B2E] px-4 py-3 text-left text-xs font-semibold text-white shadow-xl hover:bg-[#5E43A6] sm:right-24"
+        >
+          <span>{totalBagCount} items in bag • {formatInr(cartItems.reduce((sum, item) => sum + item.unitPriceInr * item.quantity, 0))}</span>
+          <span className="shrink-0">View Cart →</span>
+        </button>
+      )}
 
       {/* Quiet Editorial Footer (hidden on full-bleed 3D Studio route) */}
       {route !== "studio" && (

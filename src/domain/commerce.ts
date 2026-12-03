@@ -248,6 +248,23 @@ export function addDaysAndFormat(daysFromNow: number, baseDate: Date = new Date(
   return { iso, label };
 }
 
+export function getProductDeliveryDateLabel(
+  craftingLeadDays: number,
+  pincode: string,
+  pinInfo: PinCodeServiceability | null,
+  baseDate: Date = new Date()
+): string | null {
+  if (
+    !pinInfo?.serviceable ||
+    pinInfo.pincode !== pincode ||
+    !Number.isFinite(pinInfo.transitDays) ||
+    pinInfo.transitDays < 0
+  ) {
+    return null;
+  }
+  return addDaysAndFormat(craftingLeadDays + pinInfo.transitDays, baseDate).label;
+}
+
 /**
  * Authoritative Mixed-Cart Fulfillment, Delivery ETA, and RTO/COD Protection Engine.
  * Mirrors server-side logic (Golden Rule 8) and is invoked by Supabase Edge Functions.

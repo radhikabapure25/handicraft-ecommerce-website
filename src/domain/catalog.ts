@@ -1,4 +1,4 @@
-import type { Product, StorePolicy, VendorDetails } from './types.ts';
+import type { Product, ProductOccasion, StorePolicy, VendorDetails } from './types.ts';
 
 // Exclusive unbranded hero editorial photograph (never duplicated on product cards)
 export const IMG_HERO_HAMPER = '/src/assets/images/hero_handicraft_unboxing_1796036282263.jpg';
@@ -108,7 +108,10 @@ export const STUDIO_WORKSHOPS: VendorDetails[] = [
   VENDOR_UDAIPUR,
 ];
 
-export const INITIAL_CATALOG: Product[] = [
+const CATALOG_SEED: Omit<
+  Product,
+  'stockCount' | 'tags' | 'occasions' | 'materials' | 'originCity'
+>[] = [
   // =========================================================================
   // 1. FLOWERS & BOUQUETS (5 Unique Products)
   // =========================================================================
@@ -770,3 +773,64 @@ export const INITIAL_CATALOG: Product[] = [
     active: true,
   },
 ];
+
+const STOCK_COUNT_OVERRIDES: Record<string, number> = {
+  'sku-crochet-daisy-keychain': 3,
+  'sku-botanical-wax-sachet': 0,
+};
+
+const OCCASION_RULES: Array<{ occasion: ProductOccasion; pattern: RegExp }> = [
+  { occasion: 'Birthday', pattern: /birthday|graduat|celebration/i },
+  { occasion: 'Anniversary', pattern: /anniversar|milestone|couple/i },
+  { occasion: 'Wedding', pattern: /wedding|vivah|bridal|shagun/i },
+  { occasion: 'Festive', pattern: /festive|diwali|family visit|chai/i },
+  { occasion: 'Housewarming', pattern: /housewarm|welcome-home|home visit/i },
+  { occasion: "Mother's Day", pattern: /mother|mom|mum|bouquet|candle|keepsake|hamper/i },
+];
+
+const MATERIAL_RULES: Array<{ label: string; pattern: RegExp }> = [
+  { label: 'Brass', pattern: /brass/i },
+  { label: 'Cotton', pattern: /cotton|crochet|yarn|muslin/i },
+  { label: 'Ceramic', pattern: /ceramic|stoneware|kiln|glaze/i },
+  { label: 'Soy wax', pattern: /soy|wax|candle/i },
+  { label: 'Satin', pattern: /satin|silk/i },
+  { label: 'Wood', pattern: /wood|birch/i },
+  { label: 'Lavender', pattern: /lavender/i },
+  { label: 'Paper', pattern: /paper|card|frame/i },
+];
+
+export const INITIAL_CATALOG: Product[] = CATALOG_SEED.map((product) => {
+  const searchSource = [
+    product.title,
+    product.subtitle,
+    product.description,
+    product.category,
+    product.sellerName,
+    product.vendorDetails?.city,
+  ].filter(Boolean).join(' ');
+  const occasions = OCCASION_RULES
+    .filter(({ pattern }) => pattern.test(searchSource))
+    .map(({ occasion }) => occasion);
+  const city = product.vendorDetails?.city ?? '';
+  const tags = new Set([
+    product.category.toLowerCase(),
+    city.toLowerCase(),
+    ...Array.from(searchSource.toLowerCase().matchAll(/[a-z][a-z-]{2,}/g), (match) => match[0]),
+  ]);
+  if (occasions.includes("Mother's Day")) {
+    tags.add('gift for mom');
+    tags.add('gift for mother');
+  }
+  for (const occasion of occasions) tags.add(`${occasion.toLowerCase()} gift`);
+  if (product.variants[0]?.priceInr <= 500) tags.add('under 500');
+
+  return {
+    ...product,
+    stockCount: STOCK_COUNT_OVERRIDES[product.id]
+      ?? Math.min(...product.variants.map((variant) => variant.stockQty)),
+    tags: Array.from(tags),
+    occasions,
+    materials: MATERIAL_RULES.filter(({ pattern }) => pattern.test(searchSource)).map(({ label }) => label),
+    originCity: city,
+  };
+});

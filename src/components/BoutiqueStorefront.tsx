@@ -22,22 +22,29 @@ import type {
   PinCodeServiceability,
   Product,
   ProductCategory,
+  ProductOccasion,
 } from '../domain/types';
+import { getProductDeliveryDateLabel } from '../domain/commerce';
+import { calculateSaturdayDiscountInr, type SaturdayOfferStatus } from '../domain/saturdayOffers';
 
 interface BoutiqueStorefrontProps {
   products: Product[];
   pincode: string;
   pinInfo: PinCodeServiceability | null;
+  saturdayOffer: SaturdayOfferStatus;
   searchQuery: string;
   selectedCategory: 'All' | ProductCategory;
+  selectedStudio: string | null;
   searchRevision: number;
   onSearchQueryChange: (value: string) => void;
   onSelectCategory: (category: 'All' | ProductCategory) => void;
+  onSelectStudio: (studioName: string | null) => void;
   onPincodeChecked: (pincode: string, info: PinCodeServiceability) => void;
   onSelectProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
   wishlistIds: string[];
   onToggleWishlist: (productId: string) => void;
+  onNotifyMe: (productId: string) => void;
   onOpenGiftBoxStudio: () => void;
   onOpenOfferPage: () => void;
   onOpenCorporatePage: () => void;
@@ -88,16 +95,20 @@ export function BoutiqueStorefront({
   products,
   pincode,
   pinInfo,
+  saturdayOffer,
   searchQuery,
   selectedCategory,
+  selectedStudio,
   searchRevision,
   onSearchQueryChange,
   onSelectCategory,
+  onSelectStudio,
   onPincodeChecked,
   onSelectProduct,
   onQuickAdd,
   wishlistIds,
   onToggleWishlist,
+  onNotifyMe,
   onOpenGiftBoxStudio,
   onOpenOfferPage,
   onOpenCorporatePage,
@@ -106,40 +117,85 @@ export function BoutiqueStorefront({
 }: BoutiqueStorefrontProps) {
   const [fulfillmentFilter, setFulfillmentFilter] = useState<'ALL' | FulfillmentType>('ALL');
   const [customizableOnly, setCustomizableOnly] = useState(false);
-  const [sortBy, setSortBy] = useState<'FEATURED' | 'PRICE_ASC' | 'PRICE_DESC' | 'RATING'>('FEATURED');
+  const [sortBy, setSortBy] = useState<'BESTSELLERS' | 'PRICE_ASC' | 'PRICE_DESC' | 'FASTEST' | 'RATING'>('BESTSELLERS');
+  const [priceFilter, setPriceFilter] = useState<'ALL' | 'UNDER_500' | '500_1499' | '1500_PLUS'>('ALL');
+  const [occasionFilter, setOccasionFilter] = useState<ProductOccasion | 'ALL'>('ALL');
+  const [shipsFilter, setShipsFilter] = useState<'ALL' | '1_DAY' | '2_4_DAYS' | '5_PLUS'>('ALL');
+  const [cityFilter, setCityFilter] = useState('ALL');
   const [appliedSearchRevision, setAppliedSearchRevision] = useState(searchRevision);
+  const [notifyStatus, setNotifyStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (appliedSearchRevision !== searchRevision) {
       setAppliedSearchRevision(searchRevision);
       setFulfillmentFilter('ALL');
       setCustomizableOnly(false);
-      setSortBy('FEATURED');
+      setSortBy('BESTSELLERS');
     }
   }, [appliedSearchRevision, searchRevision]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const searchTokens = q.split(/\s+/).filter(Boolean);
     const filtered = products.filter((p) => {
       if (!p.active) return false;
       if (selectedCategory !== 'All' && p.category !== selectedCategory) return false;
+      if (selectedStudio && p.sellerName !== selectedStudio) return false;
       if (fulfillmentFilter !== 'ALL' && p.fulfillmentType !== fulfillmentFilter) return false;
       if (customizableOnly && !p.isCustomizable) return false;
-      if (
-        q &&
-        !p.title.toLowerCase().includes(q) &&
-        !p.subtitle.toLowerCase().includes(q) &&
-        !p.sellerName.toLowerCase().includes(q)
-      ) {
-        return false;
+      const price = p.variants[0]?.priceInr ?? 0;
+      if (priceFilter === 'UNDER_500' && price >= 500) return false;
+      if (priceFilter === '500_1499' && (price < 500 || price > 1499)) return false;
+      if (priceFilter === '1500_PLUS' && price < 1500) return false;
+      if (occasionFilter !== 'ALL' && !p.occasions?.includes(occasionFilter)) return false;
+      if (cityFilter !== 'ALL' && (p.originCity ?? p.vendorDetails?.city) !== cityFilter) return false;
+      if (shipsFilter === '1_DAY' && (
+        p.fulfillmentType !== 'READY_TO_SHIP'
+        || !pinInfo?.serviceable
+        || pinInfo.pincode !== pincode
+        || p.craftingLeadDays + pinInfo.transitDays > 1
+      )) return false;
+      if (shipsFilter === '2_4_DAYS' && (p.craftingLeadDays < 2 || p.craftingLeadDays > 4)) return false;
+      if (shipsFilter === '5_PLUS' && p.craftingLeadDays < 5) return false;
+      if (q) {
+        const searchText = [
+          p.title, p.subtitle, p.description, p.category, p.sellerName,
+          p.originCity, p.vendorDetails?.studioName, p.vendorDetails?.city,
+          ...(p.tags ?? []), ...(p.occasions ?? []), ...(p.materials ?? []),
+        ].filter(Boolean).join(' ').toLowerCase();
+        const under500Query = /under\s*₹?\s*500|below\s*₹?\s*500/.test(q);
+        if (under500Query ? price >= 500 : !searchText.includes(q) && !searchTokens.every((token) => searchText.includes(token))) return false;
       }
       return true;
     });
-    if (sortBy === 'PRICE_ASC') return filtered.sort((a, b) => a.variants[0].priceInr - b.variants[0].priceInr);
-    if (sortBy === 'PRICE_DESC') return filtered.sort((a, b) => b.variants[0].priceInr - a.variants[0].priceInr);
+    if (sortBy === 'PRICE_DESC') return filtered.sort((a, b) => (b.variants[0]?.priceInr ?? 0) - (a.variants[0]?.priceInr ?? 0));
+    if (sortBy === 'PRICE_ASC') return filtered.sort((a, b) => (a.variants[0]?.priceInr ?? 0) - (b.variants[0]?.priceInr ?? 0));
+    if (sortBy === 'FASTEST') return filtered.sort((a, b) => a.craftingLeadDays + (pinInfo?.transitDays ?? 0) - b.craftingLeadDays - (pinInfo?.transitDays ?? 0));
     if (sortBy === 'RATING') return filtered.sort((a, b) => b.rating - a.rating);
-    return filtered;
-  }, [products, selectedCategory, fulfillmentFilter, searchQuery, customizableOnly, sortBy]);
+    return filtered.sort((a, b) => b.reviewCount * b.rating - a.reviewCount * a.rating);
+  }, [products, selectedCategory, selectedStudio, fulfillmentFilter, searchQuery, customizableOnly, sortBy, priceFilter, occasionFilter, shipsFilter, cityFilter, pincode, pinInfo]);
+
+  const isDefaultBrowse = !searchQuery.trim() && selectedCategory === 'All' && !selectedStudio
+    && fulfillmentFilter === 'ALL' && !customizableOnly && priceFilter === 'ALL'
+    && occasionFilter === 'ALL' && shipsFilter === 'ALL' && cityFilter === 'ALL';
+  const activeProducts = products.filter((product) => product.active);
+  const bestsellers = [...activeProducts].sort((a, b) => b.reviewCount * b.rating - a.reviewCount * a.rating).slice(0, 4);
+  const kochiProducts = activeProducts.filter((product) => (product.originCity ?? product.vendorDetails?.city) === 'Kochi').slice(0, 4);
+  const under500Products = activeProducts.filter((product) => (product.variants[0]?.priceInr ?? Infinity) < 500).slice(0, 4);
+
+  const viewCollection = (collection: 'BESTSELLERS' | 'KOCHI' | 'UNDER_500') => {
+    onSearchQueryChange('');
+    onSelectCategory('All');
+    onSelectStudio(null);
+    setFulfillmentFilter('ALL');
+    setCustomizableOnly(false);
+    setOccasionFilter('ALL');
+    setShipsFilter('ALL');
+    setCityFilter(collection === 'KOCHI' ? 'Kochi' : 'ALL');
+    setPriceFilter(collection === 'UNDER_500' ? 'UNDER_500' : 'ALL');
+    setSortBy(collection === 'BESTSELLERS' ? 'BESTSELLERS' : 'PRICE_ASC');
+    window.setTimeout(() => document.getElementById('product-grid')?.scrollIntoView({ behavior: 'smooth' }), 0);
+  };
 
   return (
     <div className="bg-[#FBF9FD] dark:bg-[#100D18] transition-colors duration-300">
@@ -200,6 +256,18 @@ export function BoutiqueStorefront({
                 craftingLeadDays={1}
                 compact
               />
+              <div className="mt-4 flex flex-wrap gap-2" aria-label="Popular searches">
+                {['lavender candle', 'gift for mom', 'wedding shagun', 'under ₹500'].map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    onClick={() => onSearchQueryChange(term)}
+                    className="rounded-full border border-[#E5DEF0] bg-white px-3 py-1.5 text-xs font-medium text-[#5E43A6] hover:bg-[#F3EFFA] dark:border-[#3A3054] dark:bg-[#171224] dark:text-[#C4AEFA] dark:hover:bg-[#241D35]"
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
             </div>
           </motion.div>
 
@@ -305,7 +373,7 @@ export function BoutiqueStorefront({
               {(
                 [
                   { id: 'ALL', label: 'All' },
-                  { id: 'READY_TO_SHIP', label: 'Ready to Ship (1d)' },
+                  { id: 'READY_TO_SHIP', label: pinInfo?.serviceable && pinInfo.pincode === pincode && pinInfo.transitDays <= 1 ? 'Ready to Ship (1d)' : 'Ready to Ship' },
                   { id: 'MADE_TO_ORDER', label: 'Made to Order' },
                 ] as const
               ).map((tab) => (
@@ -326,15 +394,67 @@ export function BoutiqueStorefront({
           </div>
         </div>
 
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5DEF0] bg-white px-4 py-3 dark:border-[#2E2642] dark:bg-[#1A1527]">
+        {isDefaultBrowse && (
+          <div className="mb-8 grid gap-5">
+            {[
+              { title: 'Bestsellers', products: bestsellers, action: () => viewCollection('BESTSELLERS') },
+              { title: 'New from Kochi & Artisan Studios', products: kochiProducts, action: () => viewCollection('KOCHI') },
+              { title: 'Under ₹500', products: under500Products, action: () => viewCollection('UNDER_500') },
+            ].map((section) => (
+              <section key={section.title} className="rounded-xl border border-[#E5DEF0] bg-white p-4 dark:border-[#2E2642] dark:bg-[#1A1527]">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h3 className="font-display text-xl font-semibold">{section.title}</h3>
+                  <button type="button" onClick={section.action} className="shrink-0 text-xs font-semibold text-[#5E43A6] hover:underline dark:text-[#C4AEFA]">View All →</button>
+                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {section.products.map((product) => (
+                    <button key={product.id} type="button" onClick={() => onSelectProduct(product)} className="min-w-0 rounded-lg border border-[#E5DEF0] p-2 text-left hover:border-[#5E43A6] dark:border-[#32294A] dark:hover:border-[#5E43A6]">
+                      <img src={product.imageUrl} alt="" className="mb-2 aspect-square w-full rounded-md object-cover" />
+                      <span className="block line-clamp-2 min-h-10 text-xs font-semibold">{product.title}</span>
+                      <span className="mt-1 block text-xs text-[#5E43A6] dark:text-[#C4AEFA]">{formatInr(product.variants[0]?.priceInr ?? 0)}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+
+        <div className="sticky top-16 z-20 mb-4 space-y-3 rounded-xl border border-[#E5DEF0] bg-white/95 px-4 py-3 shadow-sm backdrop-blur dark:border-[#2E2642] dark:bg-[#1A1527]/95">
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-xs font-medium">
               Sort by
               <select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="rounded-md border border-[#E5DEF0] bg-white px-2.5 py-2 text-xs dark:border-[#3A3054] dark:bg-[#130F1F]">
-                <option value="FEATURED">Featured</option>
+                <option value="BESTSELLERS">Bestsellers</option>
                 <option value="PRICE_ASC">Price: Low to High</option>
                 <option value="PRICE_DESC">Price: High to Low</option>
+                <option value="FASTEST">Fastest Delivery</option>
                 <option value="RATING">Top Rated</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              Price
+              <select value={priceFilter} onChange={(event) => setPriceFilter(event.target.value as typeof priceFilter)} className="rounded-md border border-[#E5DEF0] bg-white px-2.5 py-2 text-xs dark:border-[#3A3054] dark:bg-[#130F1F]">
+                <option value="ALL">All prices</option><option value="UNDER_500">Under ₹500</option><option value="500_1499">₹500 – ₹1,499</option><option value="1500_PLUS">₹1,500+</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              Occasion
+              <select value={occasionFilter} onChange={(event) => setOccasionFilter(event.target.value as ProductOccasion | 'ALL')} className="rounded-md border border-[#E5DEF0] bg-white px-2.5 py-2 text-xs dark:border-[#3A3054] dark:bg-[#130F1F]">
+                <option value="ALL">All occasions</option>{(['Birthday', 'Anniversary', 'Wedding', "Mother's Day", 'Festive', 'Housewarming'] as ProductOccasion[]).map((occasion) => <option key={occasion} value={occasion}>{occasion}</option>)}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              Ships in
+              <select value={shipsFilter} onChange={(event) => setShipsFilter(event.target.value as typeof shipsFilter)} className="rounded-md border border-[#E5DEF0] bg-white px-2.5 py-2 text-xs dark:border-[#3A3054] dark:bg-[#130F1F]">
+                <option value="ALL">All</option><option value="1_DAY">1 Day (Ready)</option><option value="2_4_DAYS">2–4 Days</option><option value="5_PLUS">5+ Days</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              City
+              <select value={cityFilter} onChange={(event) => setCityFilter(event.target.value)} className="rounded-md border border-[#E5DEF0] bg-white px-2.5 py-2 text-xs dark:border-[#3A3054] dark:bg-[#130F1F]">
+                <option value="ALL">All cities</option>
+                {Array.from(new Set(['Bengaluru', 'Kochi', 'Jaipur', 'Kutch', 'Varanasi', ...products.map((product) => product.originCity ?? product.vendorDetails?.city ?? '')].filter(Boolean))).map((city) => <option key={city} value={city}>{city}{products.some((product) => product.originCity === city || product.vendorDetails?.city === city) ? '' : ' (0)'}</option>)}
               </select>
             </label>
             <label className="inline-flex items-center gap-2 text-xs font-medium">
@@ -344,13 +464,18 @@ export function BoutiqueStorefront({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs text-[#5A5268] dark:text-[#BFB5D4]">Showing {filteredProducts.length} of {products.filter((product) => product.active).length} handcrafted gifts</span>
-            {(searchQuery || selectedCategory !== 'All' || fulfillmentFilter !== 'ALL' || customizableOnly || sortBy !== 'FEATURED') && (
+            {(searchQuery || selectedCategory !== 'All' || selectedStudio || fulfillmentFilter !== 'ALL' || customizableOnly || sortBy !== 'BESTSELLERS' || priceFilter !== 'ALL' || occasionFilter !== 'ALL' || shipsFilter !== 'ALL' || cityFilter !== 'ALL') && (
               <button type="button" onClick={() => {
                 onSearchQueryChange('');
                 onSelectCategory('All');
+                onSelectStudio(null);
                 setFulfillmentFilter('ALL');
                 setCustomizableOnly(false);
-                setSortBy('FEATURED');
+                setSortBy('BESTSELLERS');
+                setPriceFilter('ALL');
+                setOccasionFilter('ALL');
+                setShipsFilter('ALL');
+                setCityFilter('ALL');
               }} className="text-xs font-semibold text-[#5E43A6] hover:underline dark:text-[#C4AEFA]">
                 Clear Filters
               </button>
@@ -406,7 +531,12 @@ export function BoutiqueStorefront({
                 setFulfillmentFilter('ALL');
                 onSearchQueryChange('');
                 setCustomizableOnly(false);
-                setSortBy('FEATURED');
+                setSortBy('BESTSELLERS');
+                setPriceFilter('ALL');
+                setOccasionFilter('ALL');
+                setShipsFilter('ALL');
+                setCityFilter('ALL');
+                onSelectStudio(null);
               }}
               className="px-4 py-2 text-sm font-medium bg-[#5E43A6] text-white rounded-lg hover:bg-[#4B338C] cursor-pointer"
             >
@@ -414,9 +544,17 @@ export function BoutiqueStorefront({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+          <div id="product-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
             {filteredProducts.map((product) => {
               const baseVariant = product.variants[0];
+              if (!baseVariant) return null;
+              const stockCount = Math.max(0, Math.min(product.stockCount, baseVariant.stockQty));
+              const deliveryDate = getProductDeliveryDateLabel(product.craftingLeadDays, pincode, pinInfo);
+              const discount = calculateSaturdayDiscountInr(baseVariant.priceInr, saturdayOffer);
+              const sellingPrice = Math.max(0, baseVariant.priceInr - discount.discountInr);
+              const mrpInr = Math.round(baseVariant.priceInr * 1.18);
+              const displayedMrpInr = discount.eligible ? baseVariant.priceInr : mrpInr;
+              const displayedDiscountPercent = Math.round((1 - sellingPrice / displayedMrpInr) * 100);
               return (
                 <article
                   key={product.id}
@@ -456,17 +594,21 @@ export function BoutiqueStorefront({
 
                   <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                     <div>
-                      <div className="flex items-center gap-1.5 text-xs text-[#5A5268] dark:text-[#BFB5D4] mb-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#5A5268] dark:text-[#BFB5D4] mb-1.5">
                         <span>{product.category}</span>
                         <span aria-hidden="true">·</span>
                         <span>
-                          {product.fulfillmentType === 'READY_TO_SHIP'
-                            ? 'Ships in 1 day'
-                            : `Crafted in ${product.craftingLeadDays} days`}
+                          {deliveryDate
+                            ? `Delivers by ${deliveryDate}`
+                            : product.fulfillmentType === 'READY_TO_SHIP'
+                              ? pinInfo?.transitDays && pinInfo.transitDays > 1 ? 'Ready to ship · Delivery date varies by PIN' : 'Ready to ship'
+                              : `Crafted in ${product.craftingLeadDays} days · Enter PIN for delivery date`}
                         </span>
+                        {stockCount > 0 && stockCount <= 5 && <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">Only {stockCount} left</span>}
+                        {stockCount === 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-800 dark:bg-rose-950/50 dark:text-rose-200">Out of Stock</span>}
                       </div>
 
-                      <h3 className="text-base font-semibold text-[#211B2E] dark:text-[#F6F2FD] leading-snug mb-1">
+                      <h3 className="min-h-[2.75rem] line-clamp-2 text-base font-semibold leading-snug text-[#211B2E] dark:text-[#F6F2FD] mb-1">
                         <button
                           type="button"
                           onClick={() => onSelectProduct(product)}
@@ -476,35 +618,38 @@ export function BoutiqueStorefront({
                         </button>
                       </h3>
 
-                      <p className="text-sm text-[#5A5268] dark:text-[#C7BDD9] line-clamp-2 mb-3">
+                      <p className="min-h-[2.25rem] text-sm text-[#5A5268] dark:text-[#C7BDD9] line-clamp-2 mb-3">
                         {product.subtitle}
                       </p>
 
                       <div className="flex items-center gap-2 text-xs text-[#5A5268] dark:text-[#BFB5D4]">
-                        <span className="inline-flex items-center gap-1 text-[#211B2E] dark:text-[#F5F1FC] font-medium tabular-nums">
+                        <span className="inline-flex items-center gap-1 text-[#211B2E] dark:text-[#F5F1FC] font-medium tabular-nums" aria-label={`Rated ${product.rating.toFixed(1)} out of 5 with ${product.reviewCount} reviews`}>
                           <Star className="w-3.5 h-3.5 fill-[#5E43A6] text-[#5E43A6] dark:fill-[#B89FF6] dark:text-[#B89FF6]" />
-                          {product.rating.toFixed(1)}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">
-                          {product.vendorDetails
-                            ? `${product.vendorDetails.studioName}, ${product.vendorDetails.city}`
-                            : product.sellerName}
+                          {product.rating.toFixed(1)} ({product.reviewCount})
                         </span>
                       </div>
+                      <button type="button" onClick={() => { onSelectStudio(product.sellerName); onSelectCategory('All'); onSearchQueryChange(''); }} className="mt-2 text-left text-xs font-semibold text-[#5E43A6] hover:underline dark:text-[#C4AEFA]">More from {product.vendorDetails?.studioName ?? product.sellerName} →</button>
                     </div>
 
                     <div className="pt-4 border-t border-[#E5DEF0] dark:border-[#2E2642] flex items-center justify-between gap-3">
-                      <div>
+                      <div className="min-w-0">
                         <span className="font-mono text-base font-semibold tabular-nums text-[#211B2E] dark:text-[#F5F1FC]">
-                          {formatInr(baseVariant.priceInr)}
+                          {formatInr(sellingPrice)}
                         </span>
+                        <span className="ml-1.5 text-xs tabular-nums text-zinc-400 line-through">{formatInr(displayedMrpInr)}</span>
+                        <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">{displayedDiscountPercent}% OFF</span>
                         <span className="text-xs text-[#5A5268] dark:text-[#BFB5D4] ml-1.5">
                           {baseVariant.label}
                         </span>
+                        <span className="mt-1 block text-[10px] font-medium text-emerald-700 dark:text-emerald-400">🎁 Gift wrap included</span>
                       </div>
 
-                      {product.isCustomizable ? (
+                      {stockCount === 0 ? (
+                        <div className="shrink-0 text-right">
+                          <button type="button" onClick={() => { onNotifyMe(product.id); setNotifyStatus(product.id); }} className="rounded-lg bg-[#211B2E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5E43A6] dark:bg-[#5E43A6] dark:hover:bg-[#4B338C]">Notify Me</button>
+                          {notifyStatus === product.id && <p role="status" className="mt-1 max-w-28 text-[10px] text-emerald-700 dark:text-emerald-400">Alert saved for this item.</p>}
+                        </div>
+                      ) : product.isCustomizable ? (
                         <button
                           type="button"
                           onClick={() => onSelectProduct(product)}
@@ -519,7 +664,7 @@ export function BoutiqueStorefront({
                             event.stopPropagation();
                             onQuickAdd(product);
                           }}
-                          className="px-4 py-2 text-xs font-medium bg-[#211B2E] dark:bg-[#7A5CD6] text-white rounded-lg hover:bg-[#5E43A6] dark:hover:bg-[#6A4DC4] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          className="w-full shrink-0 rounded-lg bg-[#211B2E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5E43A6] dark:bg-[#5E43A6] dark:hover:bg-[#4B338C] sm:w-auto"
                         >
                           Add to Bag
                         </button>

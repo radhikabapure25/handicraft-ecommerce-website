@@ -5,11 +5,12 @@ import {
   computeCompositeCartKey,
   evaluateCartFulfillmentAndCod,
   evaluateGiftBoxCapacity,
+  getProductDeliveryDateLabel,
   isValidIndianPincode,
   validateCheckoutPaymentMethod,
   validateImageMagicBytes,
 } from './commerce';
-import { DEFAULT_STORE_POLICY } from './catalog';
+import { DEFAULT_STORE_POLICY, INITIAL_CATALOG } from './catalog';
 import type { CartLineItem, PinCodeServiceability } from './types';
 
 const BENGALURU_PIN: PinCodeServiceability = {
@@ -189,6 +190,31 @@ test('Mixed Cart computes Consolidated vs Split Shipment ETAs & blocks COD on cu
   assert.ok(splitEval.activeShippingFeeInr > consolidatedEval.activeShippingFeeInr);
   assert.ok(splitEval.split.readyToShipDateLabel);
   assert.ok(splitEval.split.madeToOrderDateLabel);
+});
+
+test('product delivery date is PIN-specific and catalog search metadata/stock is populated', () => {
+  const deliveryDate = getProductDeliveryDateLabel(
+    1,
+    BENGALURU_PIN.pincode,
+    BENGALURU_PIN,
+    new Date('2026-12-01T10:00:00Z'),
+  );
+  assert.equal(deliveryDate, 'Sat, 5 Dec');
+  assert.equal(getProductDeliveryDateLabel(1, '560002', BENGALURU_PIN), null);
+  assert.equal(getProductDeliveryDateLabel(1, BENGALURU_PIN.pincode, { ...BENGALURU_PIN, serviceable: false }), null);
+
+  assert.ok(INITIAL_CATALOG.every((product) =>
+    product.reviewCount > 0
+    && product.stockCount >= 0
+    && Array.isArray(product.tags)
+    && Array.isArray(product.occasions)
+    && Array.isArray(product.materials)
+    && Boolean(product.originCity),
+  ));
+  assert.ok(INITIAL_CATALOG.some((product) => product.stockCount === 0));
+  assert.ok(INITIAL_CATALOG.some((product) => product.stockCount > 0 && product.stockCount <= 5));
+  assert.ok(INITIAL_CATALOG.some((product) => product.tags?.includes('gift for mom')));
+  assert.ok(INITIAL_CATALOG.some((product) => product.materials?.includes('Brass')));
 });
 
 test('Magic-byte validator allows genuine PNG/JPEG and blocks spoofed text files', () => {

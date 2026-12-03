@@ -124,10 +124,9 @@ export function GeminiConciergeDrawer({
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open Handicraft Customer Helpline"
-          className="fixed bottom-4 right-4 z-40 inline-flex items-center justify-center gap-2 p-3 sm:px-3.5 sm:py-2.5 text-xs font-semibold bg-[#211B2E] dark:bg-[#5E43A6] text-white rounded-full shadow-lg hover:bg-[#5E43A6] dark:hover:bg-[#7A5CD6] transition-colors cursor-pointer"
+          className="fixed bottom-4 right-4 z-50 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#211B2E] text-white shadow-lg transition-colors hover:bg-[#5E43A6] dark:bg-[#5E43A6] dark:hover:bg-[#4B338C]"
         >
-          <MessageSquare className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">Customer Help</span>
+          <MessageSquare className="h-5 w-5 shrink-0" />
         </button>
       )}
 

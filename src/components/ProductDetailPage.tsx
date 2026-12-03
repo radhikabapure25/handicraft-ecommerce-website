@@ -1,21 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Heart, ShieldCheck, Star, Upload } from 'lucide-react';
-import { computeCompositeCartKey, formatInr } from '../domain/commerce';
+import { computeCompositeCartKey, formatInr, getProductDeliveryDateLabel } from '../domain/commerce';
 import type {
   CartLineItem,
   CustomizationPayload,
   PinCodeServiceability,
   Product,
+  StorePolicy,
 } from '../domain/types';
-import type { SaturdayOfferStatus } from '../domain/saturdayOffers';
+import { calculateSaturdayDiscountInr, type SaturdayOfferStatus } from '../domain/saturdayOffers';
 import { PincodeChecker } from './PincodeChecker';
 import { validateProductPhoto } from '../lib/productPhotoValidation';
 
 interface ProductDetailPageProps {
   product: Product;
+  products: Product[];
   pincode: string;
   pinInfo: PinCodeServiceability | null;
   saturdayOffer: SaturdayOfferStatus;
+  storePolicy: StorePolicy;
   wishlistIds: string[];
   onPincodeChecked: (pincode: string, info: PinCodeServiceability) => void;
   onToggleWishlist: (productId: string) => void;
@@ -23,13 +26,18 @@ interface ProductDetailPageProps {
   onBuyNow: (item: CartLineItem) => void;
   onBackToShop: () => void;
   onGoToCart: () => void;
+  onBrowseStudio: (studioName: string) => void;
+  onSelectRelatedProduct: (product: Product) => void;
+  onNotifyMe: (productId: string) => void;
 }
 
 export function ProductDetailPage({
   product,
+  products,
   pincode,
   pinInfo,
   saturdayOffer,
+  storePolicy,
   wishlistIds,
   onPincodeChecked,
   onToggleWishlist,
@@ -37,6 +45,9 @@ export function ProductDetailPage({
   onBuyNow,
   onBackToShop,
   onGoToCart,
+  onBrowseStudio,
+  onSelectRelatedProduct,
+  onNotifyMe,
 }: ProductDetailPageProps) {
   const [variantId, setVariantId] = useState(product.variants[0]?.id ?? '');
   const [imageIndex, setImageIndex] = useState(0);
@@ -48,6 +59,8 @@ export function ProductDetailPage({
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
+  const [giftWrapIncluded, setGiftWrapIncluded] = useState(true);
+  const [notifySaved, setNotifySaved] = useState(false);
 
   useEffect(() => {
     setVariantId(product.variants[0]?.id ?? '');
@@ -59,6 +72,8 @@ export function ProductDetailPage({
     setPhoto(null);
     setPhotoError(null);
     setAdded(false);
+    setGiftWrapIncluded(true);
+    setNotifySaved(false);
   }, [product.id, product.customizationSchema.ribbonColors]);
 
   const gallery = useMemo(
@@ -69,6 +84,22 @@ export function ProductDetailPage({
   if (!variant) {
     return <div className="mx-auto max-w-7xl px-6 py-16 text-center">This product has no available variants.</div>;
   }
+  const availableStock = Math.max(0, Math.min(product.stockCount, variant.stockQty));
+  const saturdayDiscount = calculateSaturdayDiscountInr(variant.priceInr, saturdayOffer);
+  const sellingPrice = Math.max(0, variant.priceInr - saturdayDiscount.discountInr);
+  const mrpInr = Math.round(variant.priceInr * 1.18);
+  const displayedMrpInr = saturdayDiscount.eligible ? variant.priceInr : mrpInr;
+  const displayedDiscountPercent = Math.round((1 - sellingPrice / displayedMrpInr) * 100);
+  const deliveryDate = getProductDeliveryDateLabel(product.craftingLeadDays, pincode, pinInfo);
+  const codMayBeAvailable = Boolean(pinInfo?.serviceable && pinInfo.codAvailable && !product.isCustomizable);
+  const hybridMayBeAvailable = Boolean(
+    pinInfo?.serviceable && pinInfo.codAvailable && product.isCustomizable
+      && storePolicy.allowHybridDeposit && variant.priceInr >= storePolicy.hybridMinOrderInr,
+  );
+  const recommendedProducts = products
+    .filter((candidate) => candidate.active && candidate.id !== product.id
+      && (candidate.category === product.category || candidate.sellerName === product.sellerName))
+    .slice(0, 4);
 
   const makeCartItem = (): CartLineItem => {
     const customizationPayload: CustomizationPayload = {
@@ -89,6 +120,7 @@ export function ProductDetailPage({
       unitPriceInr: variant.priceInr,
       weightGrams: variant.weightGrams,
       quantity,
+      giftWrapIncluded,
       fulfillmentType: product.fulfillmentType,
       craftingLeadDays: product.craftingLeadDays,
       isCustomizable: product.isCustomizable,
@@ -159,6 +191,7 @@ export function ProductDetailPage({
           <section className="space-y-5 rounded-2xl border border-[#E5DEF0] bg-white p-5 dark:border-[#32294A] dark:bg-[#1A1527] sm:p-6 lg:col-span-5">
             <div>
               <p className="text-xs font-medium text-[#5E43A6] dark:text-[#C4AEFA]">{product.category} · by {product.sellerName}</p>
+              <button type="button" onClick={() => onBrowseStudio(product.sellerName)} className="mt-1 text-xs font-semibold text-[#5E43A6] hover:underline dark:text-[#C4AEFA]">More from {product.vendorDetails?.studioName ?? product.sellerName} →</button>
               <h1 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{product.title}</h1>
               <p className="mt-2 text-sm text-[#5A5268] dark:text-[#C7BDD9]">{product.subtitle}</p>
               <div className="mt-3 flex items-center gap-2 text-sm">
@@ -225,28 +258,55 @@ export function ProductDetailPage({
 
           <aside className="space-y-4 lg:sticky lg:top-36 lg:col-span-3">
             <div className="rounded-2xl border border-[#E5DEF0] bg-white p-5 shadow-sm dark:border-[#32294A] dark:bg-[#1A1527]">
-              <p className="font-mono text-2xl font-semibold">{formatInr(variant.priceInr)}</p>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <p className="font-mono text-2xl font-semibold">{formatInr(sellingPrice)}</p>
+                <span className="font-mono text-sm text-zinc-400 line-through">{formatInr(displayedMrpInr)}</span>
+                <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">{displayedDiscountPercent}% OFF</span>
+              </div>
               <p className="mt-1 text-xs text-[#5A5268] dark:text-[#BFB5D4]">Inclusive of all taxes</p>
               <p className="mt-3 rounded-lg bg-[#F3EFFA] px-3 py-2 text-xs font-medium text-[#5E43A6] dark:bg-[#241D35] dark:text-[#C4AEFA]">FREE Delivery above ₹1,499</p>
               {saturdayOffer.isSaturdayLive && <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">Saturday 15% offer may apply at checkout.</p>}
+              <label className="mt-3 flex items-start gap-2 rounded-lg border border-[#E5DEF0] p-3 text-xs dark:border-[#32294A]">
+                <input type="checkbox" checked={giftWrapIncluded} onChange={(event) => setGiftWrapIncluded(event.target.checked)} className="mt-0.5 accent-[#5E43A6]" />
+                <span><strong>Complimentary gift wrap</strong><span className="mt-0.5 block text-[#5A5268] dark:text-[#BFB5D4]">Include gift-ready wrapping at no extra charge.</span></span>
+              </label>
               <div className="mt-4">
                 <PincodeChecker pincode={pincode} pinInfo={pinInfo} onPincodeChecked={onPincodeChecked} craftingLeadDays={product.craftingLeadDays} weightGrams={variant.weightGrams} compact />
               </div>
               <p className={`mt-4 text-xs font-semibold ${product.fulfillmentType === 'READY_TO_SHIP' ? 'text-emerald-700 dark:text-emerald-400' : 'text-[#5E43A6] dark:text-[#C4AEFA]'}`}>
-                {product.fulfillmentType === 'READY_TO_SHIP' ? 'In Stock · Ready to Ship' : `Handcrafted to Order (${product.craftingLeadDays} days)`}
+                {availableStock === 0 ? 'Out of Stock' : product.fulfillmentType === 'READY_TO_SHIP' ? 'In Stock · Ready to Ship' : `Handcrafted to Order (${product.craftingLeadDays} days)`}
+              </p>
+              {availableStock > 0 && availableStock <= 5 && <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">Only {availableStock} left</p>}
+              <p className="mt-2 text-xs text-[#5A5268] dark:text-[#BFB5D4]">
+                {deliveryDate ? `Estimated delivery to ${pincode}: ${deliveryDate}` : 'Enter a serviceable PIN to see the estimated delivery date.'}
+              </p>
+              <p className="mt-3 rounded-lg bg-[#F3EFFA] p-3 text-xs text-[#211B2E] dark:bg-[#241D35] dark:text-[#F5F1FC]">
+                {codMayBeAvailable ? 'Cash on Delivery may be available for this PIN.' : product.isCustomizable
+                  ? hybridMayBeAvailable ? `${storePolicy.hybridDepositPercent}% UPI deposit + balance COD may be available.` : 'UPI / card payment is available; custom-order payment eligibility is confirmed at checkout.'
+                  : 'UPI / card payment is available; check your PIN for Cash on Delivery.'}
+                {' '}UPI and card payments are available at checkout.
               </p>
               <label className="mt-4 block text-xs font-medium">
                 Quantity
                 <select value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} className="ml-3 rounded-md border border-[#E5DEF0] bg-white px-2 py-1.5 dark:border-[#3A3054] dark:bg-[#130F1F]">
-                  {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}
+                  {Array.from({ length: Math.max(1, Math.min(10, availableStock)) }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}
                 </select>
               </label>
-              <button type="button" disabled={photoBusy || variant.stockQty < 1} onClick={() => addItem(false)} className="mt-4 w-full rounded-lg bg-[#5E43A6] px-4 py-3 text-sm font-semibold text-white hover:bg-[#4B338C] disabled:opacity-50">
-                Add to Cart
-              </button>
-              <button type="button" disabled={photoBusy || variant.stockQty < 1} onClick={() => addItem(true)} className="mt-2 w-full rounded-lg border border-[#5E43A6] px-4 py-3 text-sm font-semibold text-[#5E43A6] hover:bg-[#F3EFFA] disabled:opacity-50 dark:text-[#C4AEFA] dark:hover:bg-[#241D35]">
-                Buy Now
-              </button>
+              {availableStock === 0 ? (
+                <div className="mt-4">
+                  <button type="button" onClick={() => { onNotifyMe(product.id); setNotifySaved(true); }} className="w-full rounded-lg bg-[#211B2E] px-4 py-3 text-sm font-semibold text-white hover:bg-[#5E43A6] dark:bg-[#5E43A6] dark:hover:bg-[#4B338C]">Notify Me</button>
+                  {notifySaved && <p role="status" className="mt-2 text-center text-xs text-emerald-700 dark:text-emerald-400">Availability alert saved for this browser.</p>}
+                </div>
+              ) : (
+                <>
+                  <button type="button" disabled={photoBusy} onClick={() => addItem(false)} className="mt-4 w-full rounded-lg bg-[#5E43A6] px-4 py-3 text-sm font-semibold text-white hover:bg-[#4B338C] disabled:opacity-50">
+                    Add to Cart
+                  </button>
+                  <button type="button" disabled={photoBusy} onClick={() => addItem(true)} className="mt-2 w-full rounded-lg border border-[#5E43A6] px-4 py-3 text-sm font-semibold text-[#5E43A6] hover:bg-[#F3EFFA] disabled:opacity-50 dark:text-[#C4AEFA] dark:hover:bg-[#241D35]">
+                    Buy Now
+                  </button>
+                </>
+              )}
               <button type="button" onClick={() => onToggleWishlist(product.id)} className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#E5DEF0] px-3 py-2.5 text-xs font-semibold dark:border-[#3A3054]">
                 <Heart className="h-4 w-4 text-rose-500" fill={wishlistIds.includes(product.id) ? 'currentColor' : 'none'} />
                 {wishlistIds.includes(product.id) ? 'Saved in Wishlist' : 'Add to Wishlist'}
@@ -260,6 +320,20 @@ export function ProductDetailPage({
             </div>
           </aside>
         </div>
+        {recommendedProducts.length > 0 && (
+          <section className="mt-10">
+            <h2 className="font-display text-2xl font-semibold">You May Also Like</h2>
+            <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
+              {recommendedProducts.map((item) => (
+                <button key={item.id} type="button" onClick={() => onSelectRelatedProduct(item)} className="rounded-xl border border-[#E5DEF0] bg-white p-3 text-left hover:border-[#5E43A6] dark:border-[#32294A] dark:bg-[#1A1527]">
+                  <img src={item.imageUrl} alt="" className="aspect-square w-full rounded-lg object-cover" />
+                  <span className="mt-2 block line-clamp-2 min-h-10 text-sm font-semibold">{item.title}</span>
+                  <span className="mt-1 block text-xs text-[#5E43A6] dark:text-[#C4AEFA]">★ {item.rating.toFixed(1)} ({item.reviewCount})</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );

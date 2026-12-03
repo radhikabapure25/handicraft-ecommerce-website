@@ -1207,6 +1207,7 @@ function HandicraftAppShell() {
             onRemoveItem={handleRemoveItem}
             onClearCart={() => setCartItems([])}
             onOpenWorkspace={() => navigateToRoute('workspace')}
+            onContinueShopping={() => navigateToRoute('boutique')}
             saturdayOffer={saturdayOffer}
             onOrderConfirmed={() => setCheckoutComplete(true)}
           />

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AdvancedMarker,
   APIProvider,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { MapsGroundingResult } from '../domain/types';
 import { apiFetch } from '../lib/supabaseApi';
+import { loadGoogleMapsScript } from '../lib/googleMapsLoader';
 
 function safeExternalUrl(raw?: string): string | null {
   if (!raw) return null;
@@ -65,6 +66,7 @@ interface LiveMapPlace {
 
 interface InteractiveMapContentProps {
   center: { lat: number; lng: number };
+  mapId: string;
   selectedCity: string;
   searchQuery: string;
   searchTrigger: number;
@@ -75,8 +77,55 @@ interface InteractiveMapContentProps {
   onStatusChange: (loading: boolean, error: string | null) => void;
 }
 
+interface FallbackMapMarkerProps {
+  position: { lat: number; lng: number };
+  title: string;
+  onClick?: () => void;
+}
+
+interface LegacyMapMarker {
+  addListener(eventName: string, handler: () => void): { remove: () => void };
+  setMap(map: null): void;
+}
+
+interface LegacyMapsApi {
+  Marker?: new (options: {
+    position: { lat: number; lng: number };
+    map: unknown;
+    draggable: boolean;
+    title: string;
+  }) => LegacyMapMarker;
+}
+
+function FallbackMapMarker({ position, title, onClick }: FallbackMapMarkerProps) {
+  const map = useMap();
+  const onClickRef = useRef(onClick);
+  onClickRef.current = onClick;
+
+  useEffect(() => {
+    const maps = (window as Window & { google?: { maps?: LegacyMapsApi } }).google?.maps;
+    if (!map || !maps?.Marker) return;
+    const marker = new maps.Marker({
+      position,
+      map,
+      draggable: true,
+      title,
+    });
+    const clickListener = onClick
+      ? marker.addListener('click', () => onClickRef.current?.())
+      : null;
+    return () => {
+      clickListener?.remove();
+      marker.setMap(null);
+    };
+  }, [map, position.lat, position.lng, title]);
+
+  return null;
+}
+
 function InteractiveMapContent({
   center,
+  mapId,
   selectedCity,
   searchQuery,
   searchTrigger,
@@ -88,6 +137,10 @@ function InteractiveMapContent({
 }: InteractiveMapContentProps) {
   const map = useMap();
   const placesLib = useMapsLibrary('places');
+  const markerLib = useMapsLibrary('marker');
+  const useAdvancedMarkers = Boolean(
+    mapId && markerLib && 'AdvancedMarkerElement' in markerLib,
+  );
 
   // Pan map smoothly when center changes
   useEffect(() => {
@@ -164,10 +217,12 @@ function InteractiveMapContent({
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : String(err);
+        const status = String((err as { status?: unknown } | null)?.status ?? '');
         if (
+          status === 'OVER_QUERY_LIMIT' ||
+          status === 'REQUEST_DENIED' ||
           msg.includes('OVER_QUERY_LIMIT') ||
-          msg.includes('RESOURCE_EXHAUSTED') ||
-          msg.includes('429')
+          msg.includes('REQUEST_DENIED')
         ) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
@@ -185,7 +240,7 @@ function InteractiveMapContent({
 
   return (
     <GoogleMap
-      mapId="DEMO_MAP_ID"
+      mapId={mapId || undefined}
       defaultCenter={center}
       defaultZoom={12}
       gestureHandling="greedy"
@@ -195,17 +250,22 @@ function InteractiveMapContent({
       className="w-full h-[460px]"
     >
       {/* Active City Hub Pin */}
-      <AdvancedMarker position={center} title={`${selectedCity} Hub`}>
-        <Pin background="#211B2E" borderColor="#FFFFFF" glyphColor="#FFFFFF" scale={0.9} />
-      </AdvancedMarker>
+      {useAdvancedMarkers ? (
+        <AdvancedMarker position={center} title={`${selectedCity} Hub`}>
+          <Pin background="#211B2E" borderColor="#FFFFFF" glyphColor="#FFFFFF" scale={0.9} />
+        </AdvancedMarker>
+      ) : (
+        <FallbackMapMarker position={center} title={`${selectedCity} Hub`} />
+      )}
 
       {/* Live Google Places (New) Markers */}
       {places.map((place) => {
         const isSelected = place.id === selectedPlaceId;
-        return (
+        const position = { lat: place.lat, lng: place.lng };
+        return useAdvancedMarkers ? (
           <AdvancedMarker
             key={place.id}
-            position={{ lat: place.lat, lng: place.lng }}
+            position={position}
             title={place.name}
             onClick={() => onSelectPlace(place.id)}
           >
@@ -216,6 +276,13 @@ function InteractiveMapContent({
               scale={isSelected ? 1.18 : 1}
             />
           </AdvancedMarker>
+        ) : (
+          <FallbackMapMarker
+            key={place.id}
+            position={position}
+            title={place.name}
+            onClick={() => onSelectPlace(place.id)}
+          />
         );
       })}
 
@@ -253,8 +320,11 @@ function InteractiveMapContent({
 }
 
 export function ArtisanMapView() {
-  const [mapsApiKey, setMapsApiKey] = useState<string>('');
-  const [keyChecked, setKeyChecked] = useState<boolean>(() => Boolean(mapsApiKey));
+  const mapsApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? '';
+  const mapsMapId = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID?.trim() ?? '';
+  const [mapsReady, setMapsReady] = useState(false);
+  const [mapsLoadError, setMapsLoadError] = useState<string | null>(null);
+  const [mapsRetry, setMapsRetry] = useState(0);
 
   const [selectedCity, setSelectedCity] = useState(CITY_PRESETS[0].city);
   const [center, setCenter] = useState<{ lat: number; lng: number }>({
@@ -276,24 +346,26 @@ export function ArtisanMapView() {
   const [guideError, setGuideError] = useState<string | null>(null);
   const [guideResult, setGuideResult] = useState<MapsGroundingResult | null>(null);
 
-  // Resolve Maps browser key from backend config endpoint if not bundled at build time
   useEffect(() => {
-    if (mapsApiKey) {
-      setKeyChecked(true);
-      return;
-    }
-    apiFetch('/api/maps/config')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.apiKey) {
-          setMapsApiKey(String(data.apiKey));
+    if (!mapsApiKey) return;
+    let active = true;
+    setMapsReady(false);
+    setMapsLoadError(null);
+    void loadGoogleMapsScript(mapsApiKey)
+      .then(() => {
+        if (active) setMapsReady(true);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setMapsLoadError(
+            error instanceof Error ? error.message : 'Google Maps could not be loaded.',
+          );
         }
-      })
-      .catch(() => {
-        // Handled cleanly below
-      })
-      .finally(() => setKeyChecked(true));
-  }, [mapsApiKey]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mapsApiKey, mapsRetry]);
 
   const handlePlacesLoaded = useCallback((loaded: LiveMapPlace[]) => {
     setPlaces(loaded);
@@ -326,9 +398,6 @@ export function ArtisanMapView() {
         }),
       });
       const data = await res.json();
-      if (res.status === 429 || data?.error?.status === 'RESOURCE_EXHAUSTED') {
-        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-      }
       if (!res.ok) {
         setGuideError(data.error || 'Unable to load the local craft guide right now.');
         return;
@@ -504,15 +573,31 @@ export function ArtisanMapView() {
             </div>
 
             <div className="relative w-full h-[460px] bg-[#F3EFFA] dark:bg-[#141020]">
-              {!keyChecked ? (
+              {!mapsApiKey ? (
+                <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-3">
+                  <MapPin className="w-8 h-8 text-[#5E43A6]" />
+                  <p className="font-display text-xl text-[#211B2E] dark:text-[#F6F2FD]">
+                    Google Maps key not bundled in this build
+                  </p>
+                  <p className="text-xs text-[#5A5268] dark:text-[#C7BDD9] max-w-md">
+                    Add VITE_GOOGLE_MAPS_API_KEY at build time to load live map pins. The Local Craft Guide remains available below.
+                  </p>
+                </div>
+              ) : mapsLoadError ? (
+                <div className="h-full flex flex-col items-center justify-center gap-3 p-8 text-center">
+                  <p role="alert" className="text-sm text-[#5A5268] dark:text-[#C7BDD9]">{mapsLoadError}</p>
+                  <button type="button" onClick={() => setMapsRetry((attempt) => attempt + 1)} className="rounded-lg bg-[#5E43A6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4B338C]">Retry map loading</button>
+                </div>
+              ) : !mapsReady ? (
                 <div className="h-full flex items-center justify-center text-sm text-[#5A5268] dark:text-[#C7BDD9] gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   Loading Google Maps…
                 </div>
-              ) : mapsApiKey ? (
-                <APIProvider apiKey={mapsApiKey} language="en" region="IN">
+              ) : (
+                <APIProvider apiKey={mapsApiKey} language="en" region="IN" libraries={['places', 'marker']} version="weekly">
                   <InteractiveMapContent
                     center={center}
+                    mapId={mapsMapId}
                     selectedCity={selectedCity}
                     searchQuery={activeQuery}
                     searchTrigger={searchTrigger}
@@ -523,18 +608,6 @@ export function ArtisanMapView() {
                     onStatusChange={handleMapStatusChange}
                   />
                 </APIProvider>
-              ) : (
-                <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-3">
-                  <MapPin className="w-8 h-8 text-[#5E43A6]" />
-                  <p className="font-display text-xl text-[#211B2E] dark:text-[#F6F2FD]">
-                    Interactive Map Preview Loading
-                  </p>
-                  <p className="text-xs text-[#5A5268] dark:text-[#C7BDD9] max-w-md">
-                    Live map pins are currently unavailable in this browser session. Refresh the
-                    page or tap &ldquo;Ask Local Guide&rdquo; to explore verified Indian craft
-                    markets and courier drop-off hubs.
-                  </p>
-                </div>
               )}
             </div>
 

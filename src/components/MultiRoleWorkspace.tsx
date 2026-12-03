@@ -68,6 +68,7 @@ export function MultiRoleWorkspace({
     signOutUser,
     orders,
     quotes,
+    refreshCorporateQuotes,
     sellerProducts,
     sellerApplications,
     storePolicy,
@@ -81,6 +82,10 @@ export function MultiRoleWorkspace({
     updateProfile,
     updateSellerProduct,
   } = useAuth();
+
+  useEffect(() => {
+    void refreshCorporateQuotes();
+  }, [refreshCorporateQuotes]);
 
   // Seller SKU creation form state
   const [skuTitle, setSkuTitle] = useState('');

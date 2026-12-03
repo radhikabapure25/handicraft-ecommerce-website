@@ -78,6 +78,7 @@ interface AuthContextValue {
   signOutUser: () => Promise<void>;
   orders: OrderRecord[];
   quotes: CorporateQuoteRecord[];
+  refreshCorporateQuotes: () => Promise<void>;
   sellerProducts: Product[];
   allUsers: UserProfileRecord[];
   sellerApplications: SellerApplication[];
@@ -420,32 +421,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      let quoteQuery = supabase
-        .from('corporate_quotes')
-        .select('id,requester_id,company_name,contact_name,occasion,quantity,budget_per_box_paise,delivery_pincode,notes,status,created_at')
-        .order('created_at', { ascending: false });
-      if (!isAdmin) quoteQuery = quoteQuery.eq('requester_id', authUser.id);
-      const { data: quoteRows, error: quoteError } = await quoteQuery;
-      if (quoteError) throw quoteError;
-      setQuotes(
-        (quoteRows ?? []).map((value) => {
-          const row = asRecord(value);
-          return {
-            id: asString(row.id),
-            requesterId: asString(row.requester_id),
-            companyName: asString(row.company_name),
-            contactName: asString(row.contact_name),
-            occasion: asString(row.occasion),
-            quantity: asNumber(row.quantity),
-            budgetPerBoxInr: asNumber(row.budget_per_box_paise) / 100,
-            deliveryPincode: asString(row.delivery_pincode),
-            notes: asString(row.notes),
-            status: row.status as CorporateQuoteRecord['status'],
-            createdAtLabel: displayDate(row.created_at, { day: 'numeric', month: 'short' }),
-          };
-        })
-      );
-
       let productQuery = supabase
         .from('products')
         .select('id,slug,seller_id,title,subtitle,description,category,image_url,gallery_images,fulfillment_type,crafting_lead_days,gift_box_eligible,gift_box_size_slot,is_customizable,customization_schema,model_3d_type,rating,review_count,active')
@@ -689,6 +664,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [activeWorkspaceRole, authUser, profile]);
 
+  const refreshCorporateQuotes = useCallback(async () => {
+    const client = supabase;
+    if (!client || !authUser || !profile) return;
+    try {
+      let quoteQuery = client
+        .from('corporate_quotes')
+        .select('id,requester_id,company_name,contact_name,occasion,quantity,budget_per_box_paise,delivery_pincode,notes,status,created_at')
+        .order('created_at', { ascending: false });
+      if (!profile.roles.includes('ADMIN')) {
+        quoteQuery = quoteQuery.eq('requester_id', authUser.id);
+      }
+      const { data: quoteRows, error } = await quoteQuery;
+      if (error) throw error;
+      setQuotes(
+        (quoteRows ?? []).map((value) => {
+          const row = asRecord(value);
+          return {
+            id: asString(row.id),
+            requesterId: asString(row.requester_id),
+            companyName: asString(row.company_name),
+            contactName: asString(row.contact_name),
+            occasion: asString(row.occasion),
+            quantity: asNumber(row.quantity),
+            budgetPerBoxInr: asNumber(row.budget_per_box_paise) / 100,
+            deliveryPincode: asString(row.delivery_pincode),
+            notes: asString(row.notes),
+            status: row.status as CorporateQuoteRecord['status'],
+            createdAtLabel: displayDate(row.created_at, { day: 'numeric', month: 'short' }),
+          };
+        }),
+      );
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Unable to load corporate quotes.');
+    }
+  }, [authUser, profile]);
+
   useEffect(() => {
     if (authReady && authUser && profile) void refreshRecords();
   }, [authReady, authUser, profile, refreshRecords]);
@@ -866,7 +877,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     quote: Omit<CorporateQuoteRecord, 'id' | 'requesterId' | 'status' | 'createdAtLabel'>
   ) => {
     await postApi('/api/corporate-quotes/create', quote);
-    await refreshRecords();
+    await refreshCorporateQuotes();
   };
 
   const updateCorporateQuoteStatus = async (
@@ -874,7 +885,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     status: CorporateQuoteRecord['status']
   ) => {
     await postApi('/api/admin/corporate-quotes/update-status', { quoteId, status });
-    await refreshRecords();
+    await refreshCorporateQuotes();
   };
 
   const createSellerProduct = async (input: {
@@ -994,6 +1005,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signOutUser,
         orders,
         quotes,
+        refreshCorporateQuotes,
         sellerProducts,
         allUsers,
         sellerApplications,

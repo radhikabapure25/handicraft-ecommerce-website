@@ -59,29 +59,35 @@ function loadRazorpayCheckoutScript(): Promise<void> {
   if (razorpayScriptPromise) return razorpayScriptPromise;
 
   razorpayScriptPromise = new Promise<void>((resolve, reject) => {
-    let script = document.querySelector<HTMLScriptElement>(
+    const script = document.querySelector<HTMLScriptElement>(
       'script[src="https://checkout.razorpay.com/v1/checkout.js"]',
-    );
-    if (!script) {
-      script = document.createElement("script");
+    ) ?? document.createElement("script");
+    const isNewScript = !script.isConnected;
+    if (isNewScript) {
       script.src = "https://checkout.razorpay.com/v1/checkout.js";
       script.async = true;
-      document.body.appendChild(script);
     }
 
     script.addEventListener(
       "load",
       () => {
         if (window.Razorpay) resolve();
-        else reject(new Error("Razorpay Checkout SDK loaded without its API."));
+        else {
+          script.remove();
+          reject(new Error("Razorpay Checkout SDK loaded without its API."));
+        }
       },
       { once: true },
     );
     script.addEventListener(
       "error",
-      () => reject(new Error("Razorpay Checkout SDK could not be loaded.")),
+      () => {
+        script.remove();
+        reject(new Error("Razorpay Checkout SDK could not be loaded."));
+      },
       { once: true },
     );
+    if (isNewScript) document.body.appendChild(script);
   }).catch((error: unknown) => {
     razorpayScriptPromise = null;
     throw error;
@@ -92,6 +98,8 @@ function loadRazorpayCheckoutScript(): Promise<void> {
 interface PaymentGatewayModalProps {
   session: GatewaySessionData | null;
   presentation?: 'modal' | 'inline';
+  initialRail?: PaymentRail;
+  initialUpiId?: string;
   customerName: string;
   customerEmail?: string;
   customerPhone?: string;
@@ -107,6 +115,8 @@ interface PaymentGatewayModalProps {
 export function PaymentGatewayModal({
   session,
   presentation = 'modal',
+  initialRail = 'GPAY',
+  initialUpiId,
   customerName,
   customerEmail,
   customerPhone,
@@ -114,14 +124,20 @@ export function PaymentGatewayModal({
   onClose,
   onVerifiedSuccess,
 }: PaymentGatewayModalProps) {
-  const [selectedRail, setSelectedRail] = useState<PaymentRail>("GPAY");
-  const [upiId, setUpiId] = useState("customer@okaxis");
+  const [selectedRail, setSelectedRail] = useState<PaymentRail>(initialRail);
+  const [upiId, setUpiId] = useState(initialUpiId ?? "customer@okaxis");
   const [cardNumber, setCardNumber] = useState("4242 4242 4242 4242");
   const [cardExpiry, setCardExpiry] = useState("08/29");
   const [cardCvv, setCardCvv] = useState("123");
   const [bankName, setBankName] = useState(POPULAR_INDIAN_BANKS[0]);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!session) return;
+    setSelectedRail(initialRail);
+    if (initialUpiId) setUpiId(initialUpiId);
+  }, [session?.razorpayOrderId, initialRail, initialUpiId]);
 
   useEffect(() => {
     if (!session) return;

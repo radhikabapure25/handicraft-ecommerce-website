@@ -15,6 +15,7 @@ import {
   AdvancedMarker,
   APIProvider,
   Map as GoogleMap,
+  useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import { normalizeAuthIdentifier } from '../domain/paymentRails';
@@ -72,7 +73,63 @@ interface GeocodingLibrary {
 
 interface AddressLocationPickerProps {
   address: AddressFormState;
+  mapId: string;
   onAddressChange: (patch: Partial<AddressFormState>) => void;
+}
+
+interface LegacyMarkerEvent {
+  latLng?: { lat: () => number; lng: () => number };
+}
+
+interface LegacyAddressMarker {
+  addListener(
+    eventName: string,
+    handler: (event: LegacyMarkerEvent) => void,
+  ): { remove: () => void };
+  setMap(map: null): void;
+}
+
+interface LegacyMapsApi {
+  Marker?: new (options: {
+    position: { lat: number; lng: number };
+    map: unknown;
+    draggable: boolean;
+    title: string;
+  }) => LegacyAddressMarker;
+}
+
+function FallbackAddressMarker({
+  position,
+  onDragEnd,
+}: {
+  position: { lat: number; lng: number };
+  onDragEnd: (position: { lat: number; lng: number }) => void;
+}) {
+  const map = useMap();
+  const onDragEndRef = useRef(onDragEnd);
+  onDragEndRef.current = onDragEnd;
+
+  useEffect(() => {
+    const maps = (window as Window & { google?: { maps?: LegacyMapsApi } }).google?.maps;
+    if (!map || !maps?.Marker) return;
+    const marker = new maps.Marker({
+      position,
+      map,
+      draggable: true,
+      title: 'Delivery location',
+    });
+    const listener = marker.addListener('dragend', (event) => {
+      if (event.latLng) {
+        onDragEndRef.current({ lat: event.latLng.lat(), lng: event.latLng.lng() });
+      }
+    });
+    return () => {
+      listener.remove();
+      marker.setMap(null);
+    };
+  }, [map, position.lat, position.lng]);
+
+  return null;
 }
 
 const EMPTY_ADDRESS: AddressFormState = {
@@ -118,10 +175,15 @@ function addressPatchFromComponents(
 
 function AddressLocationPicker({
   address,
+  mapId,
   onAddressChange,
 }: AddressLocationPickerProps) {
   const placesLibrary = useMapsLibrary('places');
   const geocodingLibrary = useMapsLibrary('geocoding');
+  const markerLibrary = useMapsLibrary('marker');
+  const useAdvancedMarker = Boolean(
+    mapId && markerLibrary && 'AdvancedMarkerElement' in markerLibrary,
+  );
   const searchRef = useRef<HTMLInputElement>(null);
   const [marker, setMarker] = useState<{ lat: number; lng: number }>(() => ({
     lat: address.latitude ?? 20.5937,
@@ -140,8 +202,7 @@ function AddressLocationPicker({
       if (status !== 'OK' || !results?.[0]) {
         if (
           status === 'OVER_QUERY_LIMIT' ||
-          status === 'RESOURCE_EXHAUSTED' ||
-          status === '429'
+          status === 'REQUEST_DENIED'
         ) {
           window.dispatchEvent(new Event('gmp-quota-exceeded'));
         }
@@ -239,7 +300,7 @@ function AddressLocationPicker({
       </div>
       <div className="h-44 overflow-hidden rounded-xl border border-[#E5DEF0] dark:border-[#3A3054]">
         <GoogleMap
-          mapId="DEMO_MAP_ID"
+          mapId={mapId || undefined}
           center={marker}
           defaultCenter={marker}
           defaultZoom={15}
@@ -252,15 +313,19 @@ function AddressLocationPicker({
             if (point) moveMarker({ lat: point.lat, lng: point.lng });
           }}
         >
-          <AdvancedMarker
-            position={marker}
-            title="Delivery location"
-            draggable
-            onDragEnd={(event) => {
-              const point = event.latLng;
-              if (point) moveMarker({ lat: point.lat(), lng: point.lng() });
-            }}
-          />
+          {useAdvancedMarker ? (
+            <AdvancedMarker
+              position={marker}
+              title="Delivery location"
+              draggable
+              onDragEnd={(event) => {
+                const point = event.latLng;
+                if (point) moveMarker({ lat: point.lat(), lng: point.lng() });
+              }}
+            />
+          ) : (
+            <FallbackAddressMarker position={marker} onDragEnd={moveMarker} />
+          )}
         </GoogleMap>
       </div>
       {locationMessage && (
@@ -292,6 +357,7 @@ export function AddressManagerModal({
   const [mapsApiKey, setMapsApiKey] = useState(
     () => import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? '',
   );
+  const mapsMapId = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID?.trim() ?? '';
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<AddressFormState>(EMPTY_ADDRESS);
   const [saving, setSaving] = useState(false);
@@ -529,9 +595,10 @@ export function AddressManagerModal({
             {form.label === 'Other' && <input aria-label="Custom address label" className={FIELD_CLASS} placeholder="e.g. Parents' home" value={form.customLabel ?? ''} onChange={(event) => setForm((current) => ({ ...current, customLabel: event.target.value }))} />}
 
             {mapsApiKey ? (
-              <APIProvider apiKey={mapsApiKey} language="en" region="IN" libraries={['places', 'geocoding']}>
+              <APIProvider apiKey={mapsApiKey} language="en" region="IN" libraries={['places', 'geocoding', 'marker']} version="weekly">
                 <AddressLocationPicker
                   address={form}
+                  mapId={mapsMapId}
                   onAddressChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
                 />
               </APIProvider>

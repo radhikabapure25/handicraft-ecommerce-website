@@ -149,6 +149,41 @@ test('checkout migration keeps order rows and payment intents inside service-onl
   assert.match(migration, /'customer-uploads'[\s\S]*false/);
 });
 
+test('checkout persists delivery address fields and hydrates them for order history', () => {
+  const migration = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261203100000_persist_order_delivery_address.sql'),
+    'utf8'
+  );
+  const edgeFunction = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/functions/storefront-api/index.ts'),
+    'utf8'
+  );
+  const authContext = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/context/AuthContext.tsx'),
+    'utf8'
+  );
+  const workspace = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/MultiRoleWorkspace.tsx'),
+    'utf8'
+  );
+
+  assert.match(migration, /add column if not exists customer_phone text/i);
+  assert.match(migration, /add column if not exists delivery_address_json jsonb/i);
+  assert.match(migration, /add column if not exists delivery_address_text text/i);
+  assert.match(migration, /customer_phone[\s\S]*delivery_address_json[\s\S]*delivery_address_text/);
+  assert.match(migration, /grant all privileges on table public\.orders to service_role/i);
+  assert.match(migration, /grant select \(customer_phone, delivery_address_json, delivery_address_text\)[\s\S]*to authenticated/i);
+  assert.match(edgeFunction, /function orderDeliveryDetails\(/);
+  assert.match(edgeFunction, /customer_phone:\s*deliveryDetails\.customerPhone/);
+  assert.match(edgeFunction, /delivery_address_json:\s*deliveryDetails\.deliveryAddress/);
+  assert.match(edgeFunction, /delivery_address_text:\s*deliveryDetails\.deliveryAddressText/);
+  assert.match(edgeFunction, /update\(deliveryUpdate\)[\s\S]*eq\("status", "PENDING_PAYMENT"\)/);
+  assert.match(authContext, /customer_phone,dest_pincode,delivery_address_json,delivery_address_text/);
+  assert.match(authContext, /deliveryAddressText:\s*asString\(row\.delivery_address_text\)/);
+  assert.match(workspace, /order\.deliveryAddressText/);
+  assert.match(workspace, /invoiceOrder\.customerPhone/);
+});
+
 test('order cancellation and payment capture serialize on the order row', () => {
   const migration = fs.readFileSync(
     path.resolve(process.cwd(), 'supabase/migrations/20261201120000_secure_order_cancellation.sql'),

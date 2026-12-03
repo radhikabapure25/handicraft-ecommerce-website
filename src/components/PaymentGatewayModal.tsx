@@ -17,7 +17,7 @@ import {
   validateSandboxCardInput,
 } from "../domain/paymentRails";
 import { formatInr } from "../domain/commerce";
-import type { PaymentRail } from "../domain/types";
+import type { OrderDeliveryAddress, PaymentRail } from "../domain/types";
 import { apiFetch } from "../lib/supabaseApi";
 
 export interface GatewaySessionData {
@@ -104,6 +104,8 @@ interface PaymentGatewayModalProps {
   customerEmail?: string;
   customerPhone?: string;
   deliveryAddressSummary?: string;
+  deliveryAddress?: OrderDeliveryAddress;
+  deliveryAddressText?: string;
   onClose: () => void;
   onVerifiedSuccess: (result: {
     paymentId: string;
@@ -121,6 +123,8 @@ export function PaymentGatewayModal({
   customerEmail,
   customerPhone,
   deliveryAddressSummary,
+  deliveryAddress,
+  deliveryAddressText,
   onClose,
   onVerifiedSuccess,
 }: PaymentGatewayModalProps) {
@@ -173,6 +177,12 @@ export function PaymentGatewayModal({
   ];
 
   const verifyWithBackend = async (livePayload?: RazorpayHandlerResponse) => {
+    const deliveryPayload = {
+      customerName,
+      customerPhone,
+      deliveryAddress,
+      deliveryAddressText,
+    };
     const res = await apiFetch("/api/payments/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -183,10 +193,12 @@ export function PaymentGatewayModal({
               razorpayPaymentId: livePayload.razorpay_payment_id,
               razorpaySignature: livePayload.razorpay_signature,
               paymentRail: resolvedRail,
+              ...deliveryPayload,
             }
           : {
               razorpayOrderId: session.razorpayOrderId,
               paymentRail: resolvedRail,
+              ...deliveryPayload,
               upiId: selectedRail === "UPI_ID" ? upiId : undefined,
               cardNumber: selectedRail === "CARD" ? cardNumber : undefined,
               cardExpiry: selectedRail === "CARD" ? cardExpiry : undefined,

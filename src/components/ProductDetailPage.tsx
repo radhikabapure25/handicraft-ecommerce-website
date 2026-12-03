@@ -15,6 +15,7 @@ import { validateProductPhoto } from '../lib/productPhotoValidation';
 interface ProductDetailPageProps {
   product: Product;
   products: Product[];
+  recentlyViewedProducts: Product[];
   pincode: string;
   pinInfo: PinCodeServiceability | null;
   saturdayOffer: SaturdayOfferStatus;
@@ -34,6 +35,7 @@ interface ProductDetailPageProps {
 export function ProductDetailPage({
   product,
   products,
+  recentlyViewedProducts,
   pincode,
   pinInfo,
   saturdayOffer,
@@ -329,6 +331,20 @@ export function ProductDetailPage({
                   <img src={item.imageUrl} alt="" className="aspect-square w-full rounded-lg object-cover" />
                   <span className="mt-2 block line-clamp-2 min-h-10 text-sm font-semibold">{item.title}</span>
                   <span className="mt-1 block text-xs text-[#5E43A6] dark:text-[#C4AEFA]">★ {item.rating.toFixed(1)} ({item.reviewCount})</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        {recentlyViewedProducts.length > 0 && (
+          <section className="mt-10" aria-labelledby="pdp-recently-viewed-heading">
+            <h2 id="pdp-recently-viewed-heading" className="font-display text-2xl font-semibold">Recently Viewed</h2>
+            <div className="mt-4 flex gap-4 overflow-x-auto pb-3">
+              {recentlyViewedProducts.map((item) => (
+                <button key={item.id} type="button" onClick={() => onSelectRelatedProduct(item)} className="w-44 shrink-0 rounded-xl border border-[#E5DEF0] bg-white p-3 text-left hover:border-[#5E43A6] dark:border-[#32294A] dark:bg-[#1A1527]">
+                  <img src={item.imageUrl} alt="" className="aspect-[4/3] w-full rounded-lg object-cover" />
+                  <span className="mt-2 block line-clamp-2 min-h-10 text-sm font-semibold">{item.title}</span>
+                  <span className="mt-1 block text-xs text-[#5E43A6] dark:text-[#C4AEFA]">{formatInr(item.variants[0]?.priceInr ?? 0)}</span>
                 </button>
               ))}
             </div>

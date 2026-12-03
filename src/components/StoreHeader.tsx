@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ChevronDown,
   Heart,
   MapPin,
   Moon,
@@ -33,6 +34,8 @@ interface StoreHeaderProps {
   cartItems: CartLineItem[];
   cartSubtotalInr: number;
   freeShippingThresholdInr: number;
+  selectedCategory: CatalogCategory;
+  activeRoute: string;
   darkMode: boolean;
   saturdayOffer: SaturdayOfferStatus;
   onNavigate: (path: string) => void;
@@ -66,6 +69,8 @@ export function StoreHeader({
   cartItems,
   cartSubtotalInr,
   freeShippingThresholdInr,
+  selectedCategory,
+  activeRoute,
   darkMode,
   saturdayOffer,
   onNavigate,
@@ -80,6 +85,8 @@ export function StoreHeader({
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [cartPreviewOpen, setCartPreviewOpen] = useState(false);
+
+  useEffect(() => setCategory(selectedCategory), [selectedCategory]);
 
   const suggestions = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -123,14 +130,16 @@ export function StoreHeader({
 
   const activeAddress = selectedAddress ?? savedAddresses.find((address) => address.isDefault) ?? null;
   const addressName = activeAddress?.recipientName || profileName || 'Guest';
-  const addressLocation = activeAddress
-    ? `${activeAddress.label === 'Other' ? activeAddress.customLabel || 'Other' : activeAddress.label} · ${activeAddress.pincode}`
-    : `${city || 'Bengaluru'} ${pincode}`;
-  const firstName = profileName?.trim().split(/\s+/)[0];
-
+  const addressLabel = activeAddress
+    ? activeAddress.label === 'Other' ? activeAddress.customLabel || 'Other' : activeAddress.label
+    : city || 'Choose a location';
+  const addressPin = activeAddress?.pincode || pincode;
+  const addressDetails = activeAddress
+    ? `${addressLabel} · ${activeAddress.city}`
+    : addressLabel;
   return (
     <header className="sticky top-0 z-30 border-b border-[#E5DEF0] bg-white/95 text-[#211B2E] shadow-sm backdrop-blur dark:border-[#2E2642] dark:bg-[#151022]/95 dark:text-[#F5F1FC]">
-      <div className="mx-auto flex max-w-[1500px] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-5 lg:px-7">
+      <div className="mx-auto flex max-w-[1500px] items-center gap-2 px-3 py-2 sm:gap-3 sm:px-5 lg:px-7">
         <button
           type="button"
           onClick={() => onNavigate('/')}
@@ -143,17 +152,18 @@ export function StoreHeader({
         <button
           type="button"
           onClick={onOpenAddressManager}
-          className="hidden max-w-48 shrink-0 rounded-lg border border-[#E5DEF0] bg-[#FBF9FD] px-2.5 py-2 text-left hover:border-[#5E43A6] sm:block dark:border-[#32294A] dark:bg-[#1E182E]"
-          aria-label={`Deliver to ${addressName}, ${addressLocation}`}
+          className="hidden max-w-[15rem] shrink-0 rounded-xl border border-[#E5DEF0] bg-[#FBF9FD] px-3 py-2 text-left hover:border-[#5E43A6] sm:block dark:border-[#32294A] dark:bg-[#1E182E]"
+          aria-label={`Deliver to ${addressName}, ${addressLabel}, PIN ${addressPin}. Change address`}
         >
-          <span className="flex items-center gap-1 text-[10px] font-medium text-[#5A5268] dark:text-[#BFB5D4]">
-            <MapPin className="h-3 w-3 text-[#5E43A6] dark:text-[#B89FF6]" />
-            Deliver to {addressName}
+          <span className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wide text-[#5A5268] dark:text-[#BFB5D4]">
+            <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-[#5E43A6] dark:text-[#B89FF6]" /> Deliver to</span>
+            <span className="inline-flex items-center gap-1 text-[#5E43A6] dark:text-[#C4AEFA]">Change <ChevronDown className="h-3.5 w-3.5" /></span>
           </span>
-          <span className="block truncate pl-4 text-xs font-semibold">{addressLocation}</span>
+          <span className="mt-0.5 block truncate text-sm font-semibold">{addressName}</span>
+          <span className="block truncate text-[11px] text-[#5A5268] dark:text-[#BFB5D4]">{addressDetails} · PIN {addressPin || 'Enter PIN'}</span>
         </button>
 
-        <form onSubmit={submitSearch} className="relative flex min-w-0 flex-1">
+        <form onSubmit={submitSearch} className="relative flex min-w-0 flex-1 max-w-2xl">
           <label htmlFor="global-search-category" className="sr-only">Search category</label>
           <select
             id="global-search-category"
@@ -221,14 +231,16 @@ export function StoreHeader({
           )}
         </form>
 
-        <nav className="hidden shrink-0 items-center gap-1 sm:flex" aria-label="Account and orders">
+        <nav className="shrink-0 items-center" aria-label="Account and orders">
           <button
             type="button"
             onClick={() => isAuthenticated ? onNavigate('/orders') : onOpenAuth()}
-            className="rounded-md px-2 py-1 text-left hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]"
+            aria-label={isAuthenticated ? 'Orders' : 'Sign In'}
+            aria-current={activeRoute === 'workspace' ? 'page' : undefined}
+            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-2 text-xs font-semibold hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242] sm:gap-1.5 sm:px-2.5"
           >
-            <span className="block text-[10px]">Hello, {isAuthenticated ? firstName || 'Customer' : 'Sign In'}</span>
-            <span className="block text-xs font-semibold">Account &amp; Orders</span>
+            <UserCircle2 className="h-4 w-4" />
+            <span className="hidden md:inline">{isAuthenticated ? 'Orders' : 'Sign In'}</span>
           </button>
         </nav>
 
@@ -237,9 +249,10 @@ export function StoreHeader({
             type="button"
             onClick={onOpenWishlist}
             aria-label={`Open wishlist (${wishlistCount} items)`}
-            className="relative rounded-lg border border-[#E5DEF0] p-2 text-rose-600 hover:bg-[#F3EFFA] dark:border-[#32294A] dark:text-rose-400 dark:hover:bg-[#2B2242]"
+            className="relative inline-flex items-center gap-1.5 rounded-lg border border-[#E5DEF0] px-2 py-2 text-rose-600 hover:bg-[#F3EFFA] dark:border-[#32294A] dark:text-rose-400 dark:hover:bg-[#2B2242]"
           >
             <Heart className="h-4 w-4" fill={wishlistCount ? 'currentColor' : 'none'} />
+            <span className="hidden text-xs font-semibold text-[#211B2E] dark:text-[#F5F1FC] md:inline">Wishlist</span>
             {wishlistCount > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[#5E43A6] px-1 text-center text-[9px] leading-4 text-white">{wishlistCount}</span>}
           </button>
           <div
@@ -261,6 +274,7 @@ export function StoreHeader({
               <ShoppingBag className="h-4 w-4" />
               <span className="hidden sm:inline">Cart</span>
               <span className="tabular-nums">{cartCount}</span>
+              <span className="hidden border-l border-white/30 pl-1.5 tabular-nums md:inline">· {formatInr(cartSubtotalInr)}</span>
             </button>
             {cartPreviewOpen && (
               <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-[#E5DEF0] bg-white p-3 text-[#211B2E] shadow-xl dark:border-[#32294A] dark:bg-[#1A1527] dark:text-[#F5F1FC]" role="region" aria-label="Cart preview">
@@ -302,34 +316,38 @@ export function StoreHeader({
           { label: 'Ceramics & Candles', category: 'Ceramics & Candles' as const },
           { label: 'Hampers', category: 'Hampers' as const },
           { label: 'Keepsakes', category: 'Keepsakes' as const },
-        ].map((item) => (
-          <button key={item.label} type="button" onClick={() => selectCategory(item.category)} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]">
+        ].map((item) => {
+          const isActive = activeRoute === 'boutique' && selectedCategory === item.category;
+          return (
+          <button key={item.label} type="button" onClick={() => selectCategory(item.category)} aria-current={isActive ? 'page' : undefined} className={`shrink-0 rounded-md px-2.5 py-1.5 text-xs font-semibold ${isActive ? 'bg-[#5E43A6] text-white' : 'hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]'}`}>
             {item.label}
           </button>
+        )})}
+        {[
+          { label: '3D Gift Box', path: '/studio', route: 'studio' },
+          { label: 'Artisan Map', path: '/map', route: 'maps' },
+          { label: 'Bulk Gifts', path: '/corporate', route: 'corporate' },
+        ].map((item) => (
+          <button key={item.path} type="button" onClick={() => onNavigate(item.path)} aria-current={activeRoute === item.route ? 'page' : undefined} className={`shrink-0 rounded-md px-2.5 py-1.5 text-xs font-semibold ${activeRoute === item.route ? 'bg-[#5E43A6] text-white' : 'hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]'}`}>{item.label}</button>
         ))}
-        <button type="button" onClick={() => onNavigate('/studio')} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]">3D Gift Box Studio</button>
-        <button type="button" onClick={() => onNavigate('/offers')} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#5E43A6] hover:bg-[#F3EFFA] dark:text-[#C4AEFA] dark:hover:bg-[#2B2242]">Saturday 15% Off</button>
-        <button type="button" onClick={() => onNavigate('/map')} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]">Artisan Map</button>
-        <button type="button" onClick={() => onNavigate('/corporate')} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium hover:bg-[#F3EFFA] dark:hover:bg-[#2B2242]">Bulk Gifts</button>
         <NotificationCenter
           products={products}
           saturdayOffer={saturdayOffer}
           onInspectProductSlug={(slug) => onNavigate(`/product/${encodeURIComponent(slug)}`)}
           onOpenOffers={() => onNavigate('/offers')}
         />
+        <button type="button" onClick={() => onNavigate('/offers')} aria-current={activeRoute === 'offer' ? 'page' : undefined} className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-[#5E43A6] shadow-sm hover:bg-amber-100 dark:border-amber-700 dark:bg-[#32271D] dark:text-amber-200 dark:hover:bg-[#453520]">🎁 Saturday 15% Auto-Off</button>
         <button
           type="button"
           onClick={onToggleTheme}
           aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="inline-flex shrink-0 rounded-lg border border-[#E5DEF0] p-2 hover:bg-[#F3EFFA] dark:border-[#32294A] dark:hover:bg-[#2B2242]"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#E5DEF0] px-2.5 py-1.5 text-xs font-medium hover:bg-[#F3EFFA] dark:border-[#32294A] dark:hover:bg-[#2B2242]"
         >
           {darkMode ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#5E43A6]" />}
-        </button>
-        <button type="button" onClick={() => isAuthenticated ? onNavigate('/orders') : onOpenAuth()} className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium hover:bg-[#F3EFFA] xl:hidden dark:hover:bg-[#2B2242]">
-          <UserCircle2 className="h-3.5 w-3.5" /> Account
+          <span>Theme</span>
         </button>
         <button type="button" onClick={onOpenAddressManager} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium sm:hidden">
-          <MapPin className="h-3.5 w-3.5 text-[#5E43A6]" /> Deliver to {addressName}
+          <MapPin className="h-3.5 w-3.5 text-[#5E43A6]" /> Deliver to {addressName} · {addressDetails} · {addressPin || 'PIN'}
         </button>
       </div>
     </header>

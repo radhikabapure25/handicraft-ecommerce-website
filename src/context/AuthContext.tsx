@@ -8,12 +8,14 @@ import type {
   CartLineItem,
   CustomizationPayload,
   OrderRecord,
+  OrderDeliveryAddress,
   OrderStatus,
   Product,
   Role,
   SellerApplication,
   StorePolicy,
   UserProfileRecord,
+  AddressLabel,
 } from '../domain/types';
 import { apiFetch } from '../lib/supabaseApi';
 import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase';
@@ -159,12 +161,43 @@ function toOrderRecord(
   const row = asRecord(rowValue);
   const upfrontPaidInr = asNumber(row.upfront_paid_paise) / 100;
   const codBalanceInr = asNumber(row.cod_balance_paise) / 100;
+  const addressRow = asRecord(row.delivery_address_json);
+  const deliveryAddress =
+    typeof addressRow.recipientName === 'string' &&
+    typeof addressRow.phone === 'string' &&
+    typeof addressRow.flatHouse === 'string' &&
+    typeof addressRow.areaStreet === 'string' &&
+    typeof addressRow.city === 'string' &&
+    typeof addressRow.state === 'string' &&
+    typeof addressRow.pincode === 'string'
+      ? {
+          ...(addressRow.label === 'Home' || addressRow.label === 'Work' || addressRow.label === 'Other'
+            ? { label: addressRow.label as AddressLabel }
+            : {}),
+          ...(typeof addressRow.customLabel === 'string'
+            ? { customLabel: addressRow.customLabel }
+            : {}),
+          recipientName: addressRow.recipientName,
+          phone: addressRow.phone,
+          flatHouse: addressRow.flatHouse,
+          areaStreet: addressRow.areaStreet,
+          ...(typeof addressRow.landmark === 'string' ? { landmark: addressRow.landmark } : {}),
+          city: addressRow.city,
+          state: addressRow.state,
+          pincode: addressRow.pincode,
+        } satisfies OrderDeliveryAddress
+      : undefined;
   return {
     id: asString(row.id),
     orderNumber: asString(row.order_number),
     customerId: asString(row.customer_id),
     customerName: asString(row.customer_name),
+    ...(asString(row.customer_phone) ? { customerPhone: asString(row.customer_phone) } : {}),
     destPincode: asString(row.dest_pincode),
+    ...(deliveryAddress ? { deliveryAddress } : {}),
+    ...(asString(row.delivery_address_text)
+      ? { deliveryAddressText: asString(row.delivery_address_text) }
+      : {}),
     shippingMode: row.shipping_mode === 'SPLIT' ? 'SPLIT' : 'CONSOLIDATED',
     hasCustomizableItems: Boolean(row.has_customizable_items),
     codEligible: Boolean(row.cod_eligible),
@@ -381,7 +414,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshRecords = useCallback(async () => {
-    if (!supabase || !authUser || !profile) return;
+    const client = supabase;
+    if (!client || !authUser || !profile) return;
     const isAdmin = profile.roles.includes('ADMIN');
     const isApprovedSeller =
       profile.roles.includes('SELLER') && profile.sellerApproved && activeWorkspaceRole === 'SELLER';
@@ -392,9 +426,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const sellerResult = await postApi<{ orders?: unknown[] }>('/api/orders/seller', {});
         orderRows = sellerResult.orders ?? [];
       } else {
-        let query = supabase
+        let query = client
           .from('orders')
-          .select('id,order_number,customer_id,customer_name,dest_pincode,shipping_mode,has_customizable_items,cod_eligible,payment_method,total_paise,upfront_paid_paise,cod_balance_paise,item_count,item_summary,estimated_delivery_text,status,created_at')
+          .select('id,order_number,customer_id,customer_name,customer_phone,dest_pincode,delivery_address_json,delivery_address_text,shipping_mode,has_customizable_items,cod_eligible,payment_method,total_paise,upfront_paid_paise,cod_balance_paise,item_count,item_summary,estimated_delivery_text,status,created_at')
           .order('created_at', { ascending: false });
         if (!isAdmin) query = query.eq('customer_id', authUser.id);
         const { data, error } = await query;
@@ -406,7 +440,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const sellerIdsByOrder = new Map<string, string[]>();
       const orderItemsByOrder = new Map<string, unknown[]>();
       if (orderIds.length > 0 && !isApprovedSeller) {
-        const { data: itemRows, error } = await supabase
+        const { data: itemRows, error } = await client
           .from('order_items')
           .select('order_id,seller_id,product_id,variant_id,gift_box_group_id,fulfillment_type_snapshot,crafting_lead_days_snapshot,customization_payload,unit_price_paise,quantity,products(slug),product_variants(label,weight_grams)')
           .in('order_id', orderIds);
@@ -421,7 +455,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      let productQuery = supabase
+      let productQuery = client
         .from('products')
         .select('id,slug,seller_id,title,subtitle,description,category,image_url,gallery_images,fulfillment_type,crafting_lead_days,gift_box_eligible,gift_box_size_slot,is_customizable,customization_schema,model_3d_type,rating,review_count,active')
         .is('deleted_at', null);
@@ -435,14 +469,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ];
       const [variantResult, sellerResult] = await Promise.all([
         productIds.length
-          ? supabase
+          ? client
               .from('product_variants')
               .select('id,product_id,label,price_paise,weight_grams,stock_qty')
               .in('product_id', productIds)
               .eq('active', true)
           : Promise.resolve({ data: [], error: null }),
         sellerProfileIds.length
-          ? supabase
+          ? client
               .from('seller_profiles')
               .select('id,user_id,studio_name,pickup_pincode')
               .in('id', sellerProfileIds)
@@ -585,7 +619,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const profileIds = (profileRows ?? []).map((row) => asString(asRecord(row).id)).filter(Boolean);
         const [roleResult, sellerProfileResult] = await Promise.all([
           profileIds.length
-            ? supabase.from('user_roles').select('user_id,role').in('user_id', profileIds)
+            ? client.from('user_roles').select('user_id,role').in('user_id', profileIds)
             : Promise.resolve({ data: [], error: null }),
           profileIds.length
             ? supabase
@@ -853,7 +887,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       pincode: order.destPincode,
     });
     if (!result.order) throw new Error('The order service did not return a saved order.');
-    return toOrderRecord(result.order, order.sellerIds, order.items);
+    const savedOrder = toOrderRecord(result.order, order.sellerIds, order.items);
+    return {
+      ...savedOrder,
+      ...(order.customerPhone ? { customerPhone: order.customerPhone } : {}),
+      ...(order.deliveryAddress ? { deliveryAddress: order.deliveryAddress } : {}),
+      ...(order.deliveryAddressText
+        ? { deliveryAddressText: order.deliveryAddressText }
+        : {}),
+    };
   };
 
   const updateOrderStatus = async (

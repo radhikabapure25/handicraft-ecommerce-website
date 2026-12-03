@@ -35,9 +35,15 @@ test("opens product details and returns to storefront", async ({ page }) => {
     page.getByRole("button", { name: /add to cart/i }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /buy now/i })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Recently Viewed" }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: /back to shop/i }).click();
   await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("heading", { name: "Recently Viewed" }),
+  ).toBeVisible();
 });
 
 test("opens the shopping cart page and returns to storefront", async ({
@@ -54,6 +60,36 @@ test("opens the shopping cart page and returns to storefront", async ({
 
   await page.getByRole("button", { name: /continue shopping/i }).click();
   await expect(page).toHaveURL(/\/$/);
+});
+
+test("checkout requires a complete delivery address before continuing", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Add to Bag" }).first().click();
+  await page.getByRole("button", { name: "Close shopping bag" }).click();
+  await page
+    .getByRole("button", { name: /open shopping bag|shopping cart|cart/i })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/cart/);
+  await page.getByRole("button", { name: /proceed to checkout/i }).click();
+  await expect(page).toHaveURL(/\/checkout/);
+
+  await page.getByLabel("Recipient Name").fill("Checkout Recipient");
+  await page.getByLabel("6-Digit PIN").fill("560001");
+  await expect(
+    page.getByRole("button", { name: "Continue to order summary" }),
+  ).toBeDisabled();
+  await page.getByLabel("10-Digit Mobile").fill("9876543210");
+  await page.getByLabel("Flat / House / Building No.").fill("12, Sample House");
+  await page.getByLabel("Street / Area / Locality").fill("MG Road");
+  await page.getByLabel("City").fill("Bengaluru");
+  await page.getByLabel("State").fill("Karnataka");
+  await expect(
+    page.getByRole("button", { name: "Continue to order summary" }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Continue to order summary" }).click();
+  await expect(page.getByText("Order summary & delivery date")).toBeVisible();
 });
 
 test("opens the customer helpline and has no fatal console error", async ({

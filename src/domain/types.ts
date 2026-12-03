@@ -246,12 +246,28 @@ export interface SellerApplication {
   status: 'PENDING' | 'APPROVED' | 'SUSPENDED';
 }
 
+export interface OrderDeliveryAddress {
+  label?: AddressLabel;
+  customLabel?: string;
+  recipientName: string;
+  phone: string;
+  flatHouse: string;
+  areaStreet: string;
+  landmark?: string;
+  city: string;
+  state: string;
+  pincode: string;
+}
+
 export interface OrderRecord {
   id: string;
   orderNumber: string;
   customerId: string;
   customerName: string;
+  customerPhone?: string;
   destPincode: string;
+  deliveryAddress?: OrderDeliveryAddress;
+  deliveryAddressText?: string;
   shippingMode: ShippingMode;
   hasCustomizableItems: boolean;
   codEligible: boolean;

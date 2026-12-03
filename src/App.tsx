@@ -277,6 +277,17 @@ function HandicraftAppShell() {
   const [addressManagerOpen, setAddressManagerOpen] = useState(false);
   const [addressSyncError, setAddressSyncError] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
+    try {
+      const saved = window.localStorage.getItem('handicraft_recently_viewed_v1');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string').slice(0, 6)
+        : [];
+    } catch {
+      return [];
+    }
+  });
   const [cartOpen, setCartOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
@@ -556,6 +567,29 @@ function HandicraftAppShell() {
     }
     return merged;
   }, [sellerProducts]);
+
+  const recentlyViewedProducts = useMemo(
+    () => recentlyViewedIds
+      .map((id) => allProducts.find((product) => product.id === id))
+      .filter((product): product is Product => Boolean(product)),
+    [allProducts, recentlyViewedIds],
+  );
+
+  useEffect(() => {
+    if (route !== 'pdp' || !routeSlug) return;
+    const viewedProduct = allProducts.find((product) => product.slug === routeSlug);
+    if (!viewedProduct) return;
+
+    setRecentlyViewedIds((current) => {
+      const next = [viewedProduct.id, ...current.filter((id) => id !== viewedProduct.id)].slice(0, 6);
+      try {
+        window.localStorage.setItem('handicraft_recently_viewed_v1', JSON.stringify(next));
+      } catch {
+        // Keep recently viewed products available for the current session.
+      }
+      return next;
+    });
+  }, [allProducts, route, routeSlug]);
 
   useEffect(() => {
     if (route !== 'pdp' || !routeSlug) return;
@@ -859,6 +893,8 @@ function HandicraftAppShell() {
         cartItems={cartItems}
         cartSubtotalInr={cartItems.reduce((sum, item) => sum + item.unitPriceInr * item.quantity, 0)}
         freeShippingThresholdInr={storePolicy.freeShippingThresholdInr}
+        selectedCategory={catalogCategory}
+        activeRoute={route}
         darkMode={darkMode}
         saturdayOffer={saturdayOffer}
         onNavigate={navigateToPath}
@@ -1065,6 +1101,8 @@ function HandicraftAppShell() {
         {route === "boutique" && (
           <BoutiqueStorefront
             products={allProducts}
+            recentlyViewedProducts={recentlyViewedProducts}
+            storePolicy={storePolicy}
             pincode={pincode}
             pinInfo={pinInfo}
             saturdayOffer={saturdayOffer}
@@ -1139,6 +1177,7 @@ function HandicraftAppShell() {
           <ProductDetailPage
             product={selectedProduct}
             products={allProducts}
+            recentlyViewedProducts={recentlyViewedProducts}
             pincode={pincode}
             pinInfo={pinInfo}
             saturdayOffer={saturdayOffer}
@@ -1201,6 +1240,10 @@ function HandicraftAppShell() {
             onPincodeChecked={(pin, info) => {
               setPincode(pin);
               setPinInfo(info);
+            }}
+            onPincodeChange={(pin) => {
+              setPincode(pin);
+              setPinInfo(null);
             }}
             onClose={() => navigateToRoute('cart')}
             onUpdateQty={handleUpdateQty}

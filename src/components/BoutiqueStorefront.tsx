@@ -23,12 +23,15 @@ import type {
   Product,
   ProductCategory,
   ProductOccasion,
+  StorePolicy,
 } from '../domain/types';
 import { getProductDeliveryDateLabel } from '../domain/commerce';
 import { calculateSaturdayDiscountInr, type SaturdayOfferStatus } from '../domain/saturdayOffers';
 
 interface BoutiqueStorefrontProps {
   products: Product[];
+  recentlyViewedProducts: Product[];
+  storePolicy: StorePolicy;
   pincode: string;
   pinInfo: PinCodeServiceability | null;
   saturdayOffer: SaturdayOfferStatus;
@@ -93,6 +96,8 @@ const springReveal = {
 
 export function BoutiqueStorefront({
   products,
+  recentlyViewedProducts,
+  storePolicy,
   pincode,
   pinInfo,
   saturdayOffer,
@@ -182,6 +187,26 @@ export function BoutiqueStorefront({
   const bestsellers = [...activeProducts].sort((a, b) => b.reviewCount * b.rating - a.reviewCount * a.rating).slice(0, 4);
   const kochiProducts = activeProducts.filter((product) => (product.originCity ?? product.vendorDetails?.city) === 'Kochi').slice(0, 4);
   const under500Products = activeProducts.filter((product) => (product.variants[0]?.priceInr ?? Infinity) < 500).slice(0, 4);
+  const starterBoxProducts = ['satin_bouquet', 'ceramic_mug', 'crochet_daisy']
+    .map((modelType) => activeProducts.find((product) => product.giftBoxEligible && product.model3DType === modelType))
+    .filter((product): product is Product => Boolean(product));
+  const starterBoxPrice = starterBoxProducts.reduce(
+    (sum, product) => sum + (product.variants[0]?.priceInr ?? 0),
+    0,
+  );
+  const activeFilter = priceFilter !== 'ALL'
+    ? ({ UNDER_500: 'Under ₹500', '500_1499': '₹500–₹1,499', '1500_PLUS': '₹1,500+' } as const)[priceFilter]
+    : occasionFilter !== 'ALL'
+      ? occasionFilter
+      : shipsFilter !== 'ALL'
+        ? ({ '1_DAY': '1 Day (Ready)', '2_4_DAYS': '2–4 Days', '5_PLUS': '5+ Days' } as const)[shipsFilter]
+        : cityFilter !== 'ALL'
+          ? cityFilter
+          : customizableOnly
+            ? 'Customizable'
+            : fulfillmentFilter !== 'ALL'
+              ? fulfillmentFilter === 'READY_TO_SHIP' ? 'Ready to Ship' : 'Made to Order'
+              : null;
 
   const viewCollection = (collection: 'BESTSELLERS' | 'KOCHI' | 'UNDER_500') => {
     onSearchQueryChange('');
@@ -303,45 +328,29 @@ export function BoutiqueStorefront({
           </motion.div>
         </div>
 
-        {/* Concise 4-Column Store Standards Strip */}
+        {/* Payment and delivery details are explicitly qualified by eligibility. */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-5 bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#2E2642] rounded-xl p-5">
           <div>
-            <p className="text-sm font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
-              24,000+ Indian PIN Codes
-            </p>
-            <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4] mt-0.5">
-              Air-shipped in drop-safe craft cartons
-            </p>
+            <p className="text-sm font-semibold text-[#211B2E] dark:text-[#F5F1FC]">✓ COD on eligible PINs · UPI available</p>
+            <p className="mt-0.5 text-xs text-[#5A5268] dark:text-[#BFB5D4]">Availability confirmed for your address</p>
           </div>
           <div>
-            <p className="text-sm font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
-              Direct From 4 Indian Studios
-            </p>
-            <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4] mt-0.5">
-              Small-batch makers, never warehouse stock
-            </p>
+            <p className="text-sm font-semibold text-[#211B2E] dark:text-[#F5F1FC]">✓ Free insured shipping ₹{storePolicy.freeShippingThresholdInr.toLocaleString('en-IN')}+</p>
+            <p className="mt-0.5 text-xs text-[#5A5268] dark:text-[#BFB5D4]">Shipping threshold applies to eligible orders</p>
           </div>
           <div>
-            <p className="text-sm font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
-              Private Photo Printing
-            </p>
-            <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4] mt-0.5">
-              Uploaded memories stay strictly confidential
-            </p>
+            <p className="text-sm font-semibold text-[#211B2E] dark:text-[#F5F1FC]">✓ Complimentary Gift Wrap</p>
+            <p className="mt-0.5 text-xs text-[#5A5268] dark:text-[#BFB5D4]">Gift-ready packaging at no extra charge</p>
           </div>
           <div>
-            <p className="text-sm font-semibold text-[#211B2E] dark:text-[#F5F1FC]">
-              Flexible Indian Payments
-            </p>
-            <p className="text-xs text-[#5A5268] dark:text-[#BFB5D4] mt-0.5">
-              UPI, Cards, COD &amp; 30/70 split on custom orders
-            </p>
+            <p className="text-sm font-semibold text-[#211B2E] dark:text-[#F5F1FC]">✓ Direct from Verified Artisans</p>
+            <p className="mt-0.5 text-xs text-[#5A5268] dark:text-[#BFB5D4]">Small-batch Indian studio-made gifts</p>
           </div>
         </div>
       </section>
 
       {/* Section 2: Curated Handmade Collection — Immediately Below Hero */}
-      <section id="catalog" className="max-w-7xl mx-auto px-6 py-10 scroll-mt-20">
+      <section id="catalog" className="max-w-7xl mx-auto px-6 pt-10 pb-16 scroll-mt-20">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-7">
           <div>
             <p className="text-xs font-medium text-[#5E43A6] dark:text-[#B89FF6] mb-1">
@@ -417,6 +426,22 @@ export function BoutiqueStorefront({
                 </div>
               </section>
             ))}
+            <div className="grid gap-4 md:grid-cols-2">
+              <button type="button" onClick={onOpenGiftBoxStudio} className="rounded-xl border border-[#D8C8F3] bg-gradient-to-br from-[#F3EFFA] to-white p-5 text-left shadow-sm transition hover:border-[#5E43A6] hover:shadow-md dark:border-[#433563] dark:from-[#241D35] dark:to-[#1A1527]">
+                <span className="text-xs font-semibold uppercase tracking-wide text-[#5E43A6] dark:text-[#C4AEFA]">Made by you</span>
+                <span className="mt-1 block font-display text-xl font-semibold">Build a Custom 3D Gift Box →</span>
+                <span className="mt-2 block text-xs text-[#5A5268] dark:text-[#BFB5D4]">
+                  {starterBoxProducts.length === 3
+                    ? `Live 3-piece starter selection: ${formatInr(starterBoxPrice)}`
+                    : 'Choose eligible artisan gifts and see your box total update live.'}
+                </span>
+              </button>
+              <button type="button" onClick={onOpenCorporatePage} className="rounded-xl border border-[#E5DEF0] bg-white p-5 text-left shadow-sm transition hover:border-[#5E43A6] hover:shadow-md dark:border-[#32294A] dark:bg-[#1A1527]">
+                <span className="text-xs font-semibold uppercase tracking-wide text-[#5E43A6] dark:text-[#C4AEFA]">For your celebration or team</span>
+                <span className="mt-1 block font-display text-xl font-semibold">Corporate &amp; Wedding Bulk Gifting →</span>
+                <span className="mt-2 block text-xs text-[#5A5268] dark:text-[#BFB5D4]">Request a volume quote from 10 boxes; published discounted tiers begin at 25.</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -544,7 +569,13 @@ export function BoutiqueStorefront({
             </button>
           </div>
         ) : (
-          <div id="product-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+          <>
+          <nav aria-label="Breadcrumb" className="mb-4 text-xs text-[#5A5268] dark:text-[#BFB5D4]">
+            <span>Home</span><span className="mx-2" aria-hidden="true">/</span>
+            <span>{selectedCategory === 'All' ? 'All Gifts' : selectedCategory}</span><span className="mx-2" aria-hidden="true">/</span>
+            <span className="font-semibold text-[#211B2E] dark:text-[#F5F1FC]">{selectedStudio || (searchQuery.trim() ? `Search: ${searchQuery.trim()}` : activeFilter) || 'All'}</span>
+          </nav>
+          <div id="product-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 pb-16">
             {filteredProducts.map((product) => {
               const baseVariant = product.variants[0];
               if (!baseVariant) return null;
@@ -555,10 +586,23 @@ export function BoutiqueStorefront({
               const mrpInr = Math.round(baseVariant.priceInr * 1.18);
               const displayedMrpInr = discount.eligible ? baseVariant.priceInr : mrpInr;
               const displayedDiscountPercent = Math.round((1 - sellingPrice / displayedMrpInr) * 100);
+              const codMayBeAvailable = Boolean(
+                pinInfo?.serviceable && pinInfo.pincode === pincode && pinInfo.codAvailable && !product.isCustomizable,
+              );
+              const hybridMayBeAvailable = Boolean(
+                pinInfo?.serviceable && pinInfo.pincode === pincode && pinInfo.codAvailable
+                && product.isCustomizable && storePolicy.allowHybridDeposit
+                && sellingPrice >= storePolicy.hybridMinOrderInr,
+              );
+              const paymentLabel = codMayBeAvailable
+                ? 'COD + UPI'
+                : hybridMayBeAvailable
+                  ? `Prepaid / ${storePolicy.hybridDepositPercent}% Hybrid`
+                  : 'Prepaid · COD PIN dependent';
               return (
                 <article
                   key={product.id}
-                  className="group relative bg-white dark:bg-[#1A1527] border border-[#E5DEF0] dark:border-[#2E2642] rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg dark:hover:shadow-black/40"
+                  className="group relative flex flex-col overflow-hidden rounded-xl border border-[#E5DEF0] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-[#5E43A6] hover:shadow-md dark:border-[#2E2642] dark:bg-[#1A1527] dark:hover:shadow-black/40"
                 >
                   <button
                     type="button"
@@ -571,7 +615,7 @@ export function BoutiqueStorefront({
                         ? `Remove ${product.title} from wishlist`
                         : `Add ${product.title} to wishlist`
                     }
-                    className="absolute top-3 right-3 z-10 p-2 rounded-full bg-white/95 dark:bg-[#171224]/95 border border-[#E5DEF0] dark:border-[#32294A] text-rose-600 dark:text-rose-400 shadow-sm hover:scale-105 transition-transform cursor-pointer"
+                    className="absolute right-3 top-3 z-10 rounded-full border border-[#E5DEF0] bg-white/95 p-2 text-rose-600 shadow-sm transition-transform hover:scale-105 dark:border-[#2E2642] dark:bg-[#1A1527]/95"
                   >
                     <Heart
                       className="w-4 h-4"
@@ -588,22 +632,16 @@ export function BoutiqueStorefront({
                       src={product.imageUrl}
                       alt={product.title}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </button>
 
-                  <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                  <div className="flex flex-1 flex-col justify-between gap-4 p-5 pb-6">
                     <div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#5A5268] dark:text-[#BFB5D4] mb-1.5">
-                        <span>{product.category}</span>
+                      <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[#5A5268] dark:text-[#BFB5D4]">
+                        <span className="rounded-full bg-[#F3EFFA] px-2 py-1 text-[#5E43A6] dark:bg-[#241D35] dark:text-[#C4AEFA]">{paymentLabel}</span>
                         <span aria-hidden="true">·</span>
-                        <span>
-                          {deliveryDate
-                            ? `Delivers by ${deliveryDate}`
-                            : product.fulfillmentType === 'READY_TO_SHIP'
-                              ? pinInfo?.transitDays && pinInfo.transitDays > 1 ? 'Ready to ship · Delivery date varies by PIN' : 'Ready to ship'
-                              : `Crafted in ${product.craftingLeadDays} days · Enter PIN for delivery date`}
-                        </span>
+                        <span>{deliveryDate ? `Delivers ${deliveryDate}` : 'Enter PIN for delivery date'}</span>
                         {stockCount > 0 && stockCount <= 5 && <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">Only {stockCount} left</span>}
                         {stockCount === 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-800 dark:bg-rose-950/50 dark:text-rose-200">Out of Stock</span>}
                       </div>
@@ -631,7 +669,7 @@ export function BoutiqueStorefront({
                       <button type="button" onClick={() => { onSelectStudio(product.sellerName); onSelectCategory('All'); onSearchQueryChange(''); }} className="mt-2 text-left text-xs font-semibold text-[#5E43A6] hover:underline dark:text-[#C4AEFA]">More from {product.vendorDetails?.studioName ?? product.sellerName} →</button>
                     </div>
 
-                    <div className="pt-4 border-t border-[#E5DEF0] dark:border-[#2E2642] flex items-center justify-between gap-3">
+                    <div className="mt-auto flex items-center justify-between gap-3 border-t border-[#E5DEF0] pt-4 dark:border-[#2E2642]">
                       <div className="min-w-0">
                         <span className="font-mono text-base font-semibold tabular-nums text-[#211B2E] dark:text-[#F5F1FC]">
                           {formatInr(sellingPrice)}
@@ -675,6 +713,7 @@ export function BoutiqueStorefront({
               );
             })}
           </div>
+          </>
         )}
       </section>
 
@@ -812,6 +851,20 @@ export function BoutiqueStorefront({
           </button>
         </div>
       </section>
+      {recentlyViewedProducts.length > 0 && (
+        <section className="mx-auto max-w-7xl px-6 pb-12" aria-labelledby="recently-viewed-heading">
+          <h2 id="recently-viewed-heading" className="font-display text-2xl font-semibold text-[#211B2E] dark:text-[#F6F2FD]">Recently Viewed</h2>
+          <div className="mt-4 flex gap-4 overflow-x-auto pb-3">
+            {recentlyViewedProducts.map((product) => (
+              <button key={product.id} type="button" onClick={() => onSelectProduct(product)} className="w-44 shrink-0 rounded-xl border border-[#E5DEF0] bg-white p-3 text-left hover:border-[#5E43A6] dark:border-[#32294A] dark:bg-[#1A1527]">
+                <img src={product.imageUrl} alt="" className="aspect-[4/3] w-full rounded-lg object-cover" />
+                <span className="mt-2 block line-clamp-2 min-h-10 text-sm font-semibold">{product.title}</span>
+                <span className="mt-1 block text-xs text-[#5E43A6] dark:text-[#C4AEFA]">{formatInr(product.variants[0]?.priceInr ?? 0)}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

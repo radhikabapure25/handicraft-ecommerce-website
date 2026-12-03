@@ -60,6 +60,28 @@ const admin = createClient(supabaseUrl, supabaseKey, {
 
 type JsonRecord = Record<string, unknown>;
 
+type OrderAddressLabel = "Home" | "Work" | "Other";
+
+interface OrderDeliveryAddress {
+  label?: OrderAddressLabel;
+  customLabel?: string;
+  recipientName: string;
+  phone: string;
+  flatHouse: string;
+  areaStreet: string;
+  landmark?: string;
+  city: string;
+  state: string;
+  pincode: string;
+}
+
+interface OrderDeliveryDetails {
+  customerPhone: string | null;
+  deliveryAddress: OrderDeliveryAddress | null;
+  deliveryAddressText: string | null;
+  provided: boolean;
+}
+
 interface AuthenticatedActor extends ActorContext {
   aal2: boolean;
 }
@@ -187,6 +209,112 @@ function requireText(value: unknown, label: string, maxLength: number): string {
     throw new ApiError(`Invalid ${label}.`);
   }
   return value.trim();
+}
+
+function formatDeliveryAddress(address: OrderDeliveryAddress): string {
+  const street = [address.flatHouse, address.areaStreet, address.landmark]
+    .filter(Boolean)
+    .join(", ");
+  return `${street}, ${address.city}, ${address.state} ${address.pincode}`;
+}
+
+function orderDeliveryDetails(
+  value: unknown,
+  expectedPincode?: string,
+  expectedCustomerName?: string,
+): OrderDeliveryDetails {
+  const body = record(value);
+  const hasPhone = body.customerPhone !== undefined && body.customerPhone !== null;
+  const hasAddress = body.deliveryAddress !== undefined &&
+    body.deliveryAddress !== null;
+  const hasText = body.deliveryAddressText !== undefined &&
+    body.deliveryAddressText !== null;
+  const provided = hasPhone || hasAddress || hasText;
+
+  let customerPhone: string | null = null;
+  if (hasPhone) {
+    customerPhone = requireText(body.customerPhone, "customer phone", 16);
+    if (!/^\+91[6-9]\d{9}$/.test(customerPhone)) {
+      throw new ApiError("Enter a valid +91 Indian mobile number.");
+    }
+  }
+
+  let deliveryAddress: OrderDeliveryAddress | null = null;
+  let deliveryAddressText: string | null = null;
+  if (hasAddress) {
+    const rawAddress = record(body.deliveryAddress);
+    const labelValue = rawAddress.label;
+    if (
+      labelValue !== undefined &&
+      labelValue !== "Home" &&
+      labelValue !== "Work" &&
+      labelValue !== "Other"
+    ) {
+      throw new ApiError("Invalid delivery address label.");
+    }
+    const addressPhone = requireText(
+      rawAddress.phone ?? body.customerPhone,
+      "delivery phone",
+      16,
+    );
+    if (!/^\+91[6-9]\d{9}$/.test(addressPhone)) {
+      throw new ApiError("Enter a valid +91 Indian mobile number.");
+    }
+    if (customerPhone && customerPhone !== addressPhone) {
+      throw new ApiError("Customer phone must match the delivery address phone.");
+    }
+
+    const addressPincode = requireText(rawAddress.pincode, "delivery PIN", 6);
+    if (
+      !isValidIndianPincode(addressPincode) ||
+      (expectedPincode && addressPincode !== expectedPincode)
+    ) {
+      throw new ApiError("Delivery address PIN must match the checkout PIN.");
+    }
+    const recipientName = requireText(
+      rawAddress.recipientName,
+      "delivery recipient name",
+      100,
+    );
+    if (recipientName.length < 2) {
+      throw new ApiError("Enter the name of the person receiving this order.");
+    }
+    if (
+      expectedCustomerName &&
+      recipientName.toLowerCase() !== expectedCustomerName.trim().toLowerCase()
+    ) {
+      throw new ApiError("Recipient name must match the delivery address.");
+    }
+
+    deliveryAddress = {
+      ...(labelValue ? { label: labelValue } : {}),
+      ...(labelValue === "Other" && rawAddress.customLabel
+        ? { customLabel: requireText(rawAddress.customLabel, "custom address label", 60) }
+        : {}),
+      recipientName,
+      phone: addressPhone,
+      flatHouse: requireText(rawAddress.flatHouse, "flat or house number", 120),
+      areaStreet: requireText(rawAddress.areaStreet, "street or locality", 200),
+      ...(rawAddress.landmark
+        ? { landmark: requireText(rawAddress.landmark, "landmark", 120) }
+        : {}),
+      city: requireText(rawAddress.city, "delivery city", 100),
+      state: requireText(rawAddress.state, "delivery state", 100),
+      pincode: addressPincode,
+    };
+    customerPhone = addressPhone;
+    deliveryAddressText = formatDeliveryAddress(deliveryAddress);
+  }
+
+  if (hasText) {
+    const suppliedText = requireText(body.deliveryAddressText, "delivery address text", 600);
+    if (deliveryAddressText && suppliedText !== deliveryAddressText) {
+      throw new ApiError("Formatted delivery address does not match the address fields.");
+    }
+    deliveryAddressText = suppliedText;
+  }
+
+  return { customerPhone, deliveryAddress, deliveryAddressText, provided };
 }
 
 async function getActor(request: Request): Promise<AuthenticatedActor> {
@@ -685,6 +813,11 @@ async function persistOrder(
   const checkout = await evaluateCheckout(body);
   const customerName = requireText(body.customerName, "recipient name", 100);
   if (customerName.length < 2) throw new ApiError("Enter the recipient name.");
+  const deliveryDetails = orderDeliveryDetails(
+    body,
+    checkout.pincode,
+    customerName,
+  );
   const orderNo =
     existingOrderNumber ?? (text(body.orderNumber) || orderNumber());
   const { data: existing, error: existingError } = await admin
@@ -728,7 +861,10 @@ async function persistOrder(
         order_number: orderNo,
         customer_id: actor.userId,
         customer_name: customerName,
+        customer_phone: deliveryDetails.customerPhone,
         dest_pincode: checkout.pincode,
+        delivery_address_json: deliveryDetails.deliveryAddress,
+        delivery_address_text: deliveryDetails.deliveryAddressText,
         shipping_mode: checkout.shippingMode,
         has_customizable_items: checkout.evaluation.hasCustomizableOrGiftBox,
         cod_eligible: checkout.evaluation.codEligible,
@@ -768,6 +904,11 @@ async function createPendingPayment(
     throw new ApiError("COD does not use online payment.", 400);
   const customerName = requireText(body.customerName, "recipient name", 100);
   if (customerName.length < 2) throw new ApiError("Enter the recipient name.");
+  const deliveryDetails = orderDeliveryDetails(
+    body,
+    checkout.pincode,
+    customerName,
+  );
   const orderNo = orderNumber();
   const totalPaise = Math.round(checkout.evaluation.grandTotalInr * 100);
   const upfrontPaise = Math.round(checkout.paymentCheck.upfrontPaidInr * 100);
@@ -846,7 +987,10 @@ async function createPendingPayment(
       order_number: orderNo,
       customer_id: actor.userId,
       customer_name: customerName,
+      customer_phone: deliveryDetails.customerPhone,
       dest_pincode: checkout.pincode,
+      delivery_address_json: deliveryDetails.deliveryAddress,
+      delivery_address_text: deliveryDetails.deliveryAddressText,
       shipping_mode: checkout.shippingMode,
       has_customizable_items: checkout.evaluation.hasCustomizableOrGiftBox,
       cod_eligible: checkout.evaluation.codEligible,
@@ -890,6 +1034,11 @@ async function verifyPayment(
   value: unknown,
 ): Promise<JsonRecord> {
   const body = record(value);
+  const deliveryDetails = orderDeliveryDetails(
+    body,
+    undefined,
+    typeof body.customerName === "string" ? body.customerName : undefined,
+  );
   const razorpayOrderId = requireText(
     body.razorpayOrderId,
     "payment order ID",
@@ -898,7 +1047,7 @@ async function verifyPayment(
   const { data: intent, error: intentError } = await admin
     .from("payment_intents")
     .select(
-      "id,order_id,amount_paise,status,razorpay_payment_id,orders!inner(customer_id,order_number,cod_balance_paise,status)",
+      "id,order_id,amount_paise,status,razorpay_payment_id,orders!inner(id,customer_id,order_number,cod_balance_paise,status,customer_phone,delivery_address_json,delivery_address_text)",
     )
     .eq("razorpay_order_id", razorpayOrderId)
     .maybeSingle();
@@ -1028,6 +1177,35 @@ async function verifyPayment(
       throw new ApiError(
         "The payment has not been captured for this order.",
         402,
+      );
+    }
+  }
+
+  if (deliveryDetails.provided) {
+    const deliveryUpdate: JsonRecord = {};
+    if (deliveryDetails.customerPhone !== null) {
+      deliveryUpdate.customer_phone = deliveryDetails.customerPhone;
+    }
+    if (deliveryDetails.deliveryAddress !== null) {
+      deliveryUpdate.delivery_address_json = deliveryDetails.deliveryAddress;
+    }
+    if (deliveryDetails.deliveryAddressText !== null) {
+      deliveryUpdate.delivery_address_text = deliveryDetails.deliveryAddressText;
+    }
+    const { data: updatedOrder, error: addressUpdateError } = await admin
+      .from("orders")
+      .update(deliveryUpdate)
+      .eq("id", text(record(intent.orders).id))
+      .eq("customer_id", actor.userId)
+      .eq("status", "PENDING_PAYMENT")
+      .select("id")
+      .maybeSingle();
+    if (addressUpdateError) throw addressUpdateError;
+    if (!updatedOrder) {
+      throw new ApiError(
+        "The delivery address could not be saved to this pending order.",
+        409,
+        "ORDER_ADDRESS_UPDATE_FAILED",
       );
     }
   }
@@ -1280,6 +1458,13 @@ async function execute(
   }
   if (path === "/api/checkout/validate") {
     const checkout = await evaluateCheckout(body);
+    orderDeliveryDetails(
+      body,
+      checkout.pincode,
+      typeof record(body).customerName === "string"
+        ? text(record(body).customerName)
+        : undefined,
+    );
     const orderNo = orderNumber();
     return response({
       verified: true,

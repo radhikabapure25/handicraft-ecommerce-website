@@ -327,6 +327,7 @@ export function ArtisanMapView() {
   const [mapsRetry, setMapsRetry] = useState(0);
 
   const [selectedCity, setSelectedCity] = useState(CITY_PRESETS[0].city);
+  const [activePincode, setActivePincode] = useState('');
   const [center, setCenter] = useState<{ lat: number; lng: number }>({
     lat: CITY_PRESETS[0].lat,
     lng: CITY_PRESETS[0].lng,
@@ -384,6 +385,10 @@ export function ArtisanMapView() {
   ) => {
     const q = (customQuery ?? queryInput).trim();
     if (q.length < 3) return;
+    if (activePincode && !/^[1-9][0-9]{5}$/.test(activePincode)) {
+      setGuideError('Enter a valid 6-digit PIN or clear the PIN field.');
+      return;
+    }
     setGuideLoading(true);
     setGuideError(null);
     const pt = customCenter ?? center;
@@ -394,6 +399,7 @@ export function ArtisanMapView() {
         body: JSON.stringify({
           query: q,
           city: customCity ?? selectedCity,
+          pincode: activePincode,
           latLng: { latitude: pt.lat, longitude: pt.lng },
         }),
       });
@@ -433,6 +439,7 @@ export function ArtisanMapView() {
         const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         setCenter(next);
         setSelectedCity('My Current Location');
+        setActivePincode('');
         setLocStatus(`Showing places near ${next.lat.toFixed(3)}, ${next.lng.toFixed(3)}`);
         setSearchTrigger((n) => n + 1);
       },
@@ -484,6 +491,7 @@ export function ArtisanMapView() {
                 onClick={() => {
                   const nextCenter = { lat: preset.lat, lng: preset.lng };
                   setSelectedCity(preset.city);
+                    setActivePincode('');
                   setCenter(nextCenter);
                   setLocStatus(null);
                   setSearchTrigger((n) => n + 1);
@@ -498,6 +506,23 @@ export function ArtisanMapView() {
               </button>
             ))}
           </div>
+
+          <label className="mb-4 block max-w-xs text-xs font-medium text-[#211B2E] dark:text-[#F5F1FC]">
+            PIN for Local Guide recommendations (optional)
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="postal-code"
+              maxLength={6}
+              value={activePincode}
+              onChange={(event) => {
+                setActivePincode(event.target.value.replace(/\D/g, '').slice(0, 6));
+                setGuideError(null);
+              }}
+              placeholder="6-digit PIN"
+              className="mt-1.5 w-full rounded-lg border border-[#E5DEF0] bg-white px-3 py-2 text-sm text-[#211B2E] placeholder:text-[#8E859E] focus:border-[#5E43A6] focus:outline-none dark:border-[#3A3054] dark:bg-[#241D35] dark:text-[#F6F2FD]"
+            />
+          </label>
 
           {/* Search Form */}
           <form

@@ -1949,7 +1949,12 @@ async function execute(
   if (path === "/api/maps/grounding") {
     const queryText = requireText(input.query, "map query", 300);
     const city = text(input.city).trim() || "India";
-    const prompt = `For someone shopping or shipping handcrafted Indian gifts in ${city}, India: ${queryText}. Provide concise, practical local craft studio and courier recommendations in 3-4 sentences.`;
+    const pincode = text(input.pincode).trim();
+    if (pincode && !isValidIndianPincode(pincode)) {
+      throw new ApiError("Enter a valid 6-digit Indian PIN code.");
+    }
+    const activeLocation = `${city}${pincode ? `, PIN ${pincode}` : ""}, India`;
+    const prompt = `Active location (use this plain-text city/PIN as the grounding anchor): ${activeLocation}. For someone shopping or shipping handcrafted Indian gifts there: ${queryText}. Provide concise, practical local craft studio and courier recommendations in 3-4 sentences.`;
 
     const result = await generateOpenRouterReply({
       apiKey: Deno.env.get("OPENROUTER_API_KEY"),

@@ -1,4 +1,3 @@
-import { GoogleGenAI } from "npm:@google/genai";
 import { Ratelimit } from "npm:@upstash/ratelimit";
 import { Redis } from "npm:@upstash/redis";
 import { createClient } from "npm:@supabase/supabase-js@2";

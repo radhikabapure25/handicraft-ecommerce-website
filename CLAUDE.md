@@ -1,7 +1,7 @@
 # CLAUDE.md — Handicraft Project Memory & Engineering Constitution
 
 > **Project:** Handicraft — Indian Handcrafted Gifting Marketplace & Boutique Storefront  
-> **Architecture:** Modular Monolith (Next.js App Router + TypeScript + Tailwind CSS + shadcn/ui + PostgreSQL/Drizzle + Supabase Auth + Upstash Redis + Cloudflare R2 + Razorpay + Shiprocket)  
+> **Architecture:** Vite 8 SPA + React 19 + TypeScript + Tailwind CSS + Supabase Auth/PostgreSQL/Storage/Edge Functions; optional provider integrations include Upstash Redis, Google Maps/Gemini, OpenRouter, Razorpay, and Shiprocket.
 > **Roles:** Multi-role RBAC (`ADMIN`, `CUSTOMER`, `SELLER` — users may hold multiple roles simultaneously via `user_roles`)
 
 ---
@@ -10,9 +10,9 @@
 
 1. **Architect vs. Builder (Golden Rule 1):** Never alter accepted ADRs (`/docs/decisions/`), payment/COD policies, or DB schema boundaries without architect sign-off.
 2. **6-Step Delivery Loop:** Every change follows `Plan → Review → Branch → Verify → Diff → Record`. Keep PRs focused (<300 lines of logic per PR) with raw test/lint/typecheck output attached.
-3. **Server-Authoritative Enforcement (Golden Rule 8):** Never trust client-supplied prices, shipping fees, `codEligible`, `role`, `sellerId`, or gift-box slot totals. All domain invariants live exclusively in `/src/services/**` (marked with `import 'server-only'`).
-4. **Migrations-Only Database:** Zero manual production DB edits. Every schema change goes through `drizzle-kit` SQL migrations in `/drizzle`, using UUIDv4 PKs, indexed FKs, integer paise amounts, and soft deletes (`deleted_at`).
-5. **No Custom Crypto & Strict RBAC:** Use Supabase Auth (`@supabase/ssr`, `HttpOnly + Secure + SameSite=Lax` cookies). Every protected API route and Server Action must call `can(actor, action, resource)` from `/src/services/auth/rbac.ts`. Unauthorized access to another customer's order or another seller's SKU/order-item MUST return `404 Not Found`.
+3. **Server-Authoritative Enforcement (Golden Rule 8):** Never trust client-supplied prices, shipping fees, `codEligible`, `role`, `sellerId`, or gift-box slot totals. Pure policy logic lives in `/src/domain/**`; hosted enforcement lives in `/supabase/functions/storefront-api/index.ts`.
+4. **Migrations-Only Database:** Zero manual production DB edits. Every schema change goes through timestamped SQL migrations in `/supabase/migrations/`, using UUIDv4 PKs, indexed FKs, integer paise amounts, and soft deletes (`deleted_at`) where applicable.
+5. **No Custom Crypto & Strict RBAC:** Use Supabase Auth and the Edge Function's bearer-token actor resolution. Protected routes must enforce ownership and role boundaries; unauthorized access to another customer's order or seller's SKU/order-item MUST return `404 Not Found`.
 
 ---
 
@@ -40,7 +40,7 @@
 - Gift-box items define `giftBoxEligible: boolean` and `giftBoxSizeSlot: 'TINY' | 'SMALL' | 'MEDIUM' | 'LARGE'` (`TINY=1`, `SMALL=1`, `MEDIUM=2`, `LARGE=3`; Classic Lavender Box capacity = `6` slot points).
 - Cart line items are uniquely keyed by:
   `SHA-256(productId + variantId + canonicalJson(customizationPayload) + giftBoxGroupId)`
-- User-uploaded hamper/frame photos MUST pass server-side MIME, file-size, and **magic-byte** validation (Security Check #5), have EXIF metadata stripped, and be stored in a **private Cloudflare R2 bucket** served strictly via short-lived signed URLs gated by `can()`.
+- User-uploaded hamper/frame photos MUST pass server-side MIME, file-size, and **magic-byte** validation (Security Check #5), have EXIF metadata stripped, and be stored in a **private Supabase Storage bucket** served strictly via short-lived signed URLs gated by ownership checks.
 
 ---
 
@@ -49,10 +49,13 @@
 ```text
 /docs/decisions/       # Accepted ADRs (001–005)
 /docs/system-design.md # RADIO spec, RBAC matrix, DB schema, Mermaid diagrams
-/src/app/              # Next.js App Router pages, layouts, thin API Route Handlers
-/src/components/       # Presentational UI & client islands (no DB or secret imports)
-/src/services/         # Pure server-only domain logic (cart, checkout, rbac, logistics, payments, uploads)
-/src/db/               # Drizzle schema, migrations config, typed queries
+/src/components/       # React storefront and feature UI
+/src/context/          # Supabase auth, roles, profiles, orders, and workspace state
+/src/domain/           # Pure catalog, cart, checkout, RBAC, offer, and rate-limit policies
+/src/lib/              # Browser Supabase client and API wrapper
+/src/server/           # Import-safe provider helper functions and tests
+/supabase/functions/   # Supabase Edge Function API and provider integrations
+/supabase/migrations/  # Ordered PostgreSQL schema and RLS migrations
 ```
 
 ---

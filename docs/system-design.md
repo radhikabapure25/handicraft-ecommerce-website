@@ -4,6 +4,8 @@
 **Status:** Locked with ADRs 001–005 (`Accepted`)  
 **Roles:** Multi-Role RBAC (`ADMIN`, `CUSTOMER`, `SELLER`)
 
+> **Active implementation status:** The repository currently uses a Vite 8 + React 19 SPA and a Supabase Edge Function. The frontend and local policy checks are runnable without provider credentials. Hosted Supabase, Razorpay, Upstash, Shiprocket, Google Maps, Gemini, OpenRouter, and storage behavior remains provider-dependent and must be verified with staging credentials.
+
 ---
 
 ## 1. Requirements & Scope (R)
@@ -36,19 +38,19 @@
 
 ```mermaid
 flowchart TB
-  subgraph Client["Client Surfaces (Next.js App Router)"]
+  subgraph Client["Client Surfaces (Vite SPA)"]
     Store["Boutique Storefront & Gift Box Builder"]
     Landing["/offers/[slug] & /corporate-gifting"]
     SellerUI["/seller Studio (SELLER role)"]
     AdminUI["/admin Console (ADMIN + MFA)"]
   end
 
-  subgraph Edge["Edge / Middleware Layer"]
-    MW["CSP, HSTS, CSRF, Session Refresh, Cache-Control"]
-    RL["Upstash Redis: Tiered Rate Limiter & 6h ETA Cache"]
+  subgraph Edge["Supabase Edge Function"]
+    API["Authenticated API Routes"]
+    RL["Optional Upstash Rate Limit & ETA Cache"]
   end
 
-  subgraph Server["Next.js Server — /src/services (server-only)"]
+  subgraph Server["Edge Function + /src/domain"]
     RBAC["Auth & Multi-Role can() Policy"]
     CatalogSvc["Catalog & Gift Box Slot Service"]
     CartSvc["Composite SHA-256 Cart & Mixed-Cart Service"]
@@ -58,25 +60,24 @@ flowchart TB
   end
 
   subgraph Infra["External & Data Infrastructure"]
-    PG[("PostgreSQL (Supabase + Drizzle)")]
+    PG[("PostgreSQL (Supabase)")]
     Auth["Supabase Auth (GoTrue + TOTP MFA)"]
-    R2Pub["Cloudflare R2 Public CDN (Catalog)"]
-    R2Priv["Cloudflare R2 Private Bucket (Custom Photos)"]
+    Storage["Supabase Storage (Catalog + Private Photos)"]
     RZP["Razorpay (Payments + HMAC Webhooks)"]
     SR["Shiprocket API (Serviceability + Tracking)"]
     Jobs["Inngest / Trigger.dev (Emails, WhatsApp, Inventory Release)"]
   end
 
-  Client --> MW --> RL
-  MW --> RBAC
+  Client --> API --> RL
+  API --> RBAC
   RBAC --> CatalogSvc & CartSvc & CheckoutSvc & LogisticsSvc & UploadSvc
   RBAC <--> Auth
   CatalogSvc & CartSvc & CheckoutSvc <--> PG
   LogisticsSvc <--> RL
   LogisticsSvc <--> SR
   CheckoutSvc <--> RZP
-  UploadSvc --> R2Priv
-  CatalogSvc --> R2Pub
+  UploadSvc --> Storage
+  CatalogSvc --> Storage
   CheckoutSvc --> Jobs
   RZP -. "Signed Webhook" .-> CheckoutSvc
   SR -. "Signed Tracking Webhook" .-> LogisticsSvc
@@ -103,7 +104,7 @@ A single `user_id` may hold multiple roles in `user_roles`. Every server action 
 
 ---
 
-## 4. Core Data Model Blueprint (D — PostgreSQL + Drizzle)
+## 4. Core Data Model Blueprint (D — Supabase PostgreSQL)
 
 All tables use `uuid` (UUIDv4) primary keys, indexed foreign keys, integer **paise** for INR currency, `created_at` / `updated_at`, and `deleted_at` soft deletes where auditability is required.
 
@@ -229,9 +230,9 @@ erDiagram
 ## 5. Key API Contracts & Checkout Sequence (I)
 
 ### Core Endpoints (All Zod-Validated, Server-Authoritative)
-- `GET /api/logistics/serviceability?pincode=560001&cartId=...` — Validates 6-digit Indian PIN, checks Upstash Redis `eta:*`, falls back to Shiprocket (2.5s timeout), computes Consolidated & Split Shipment dates + charges, and returns intersected `codEligible`.
+- `GET /api/logistics/serviceability?pincode=560001&cartId=...` — Current repository behavior uses a deterministic local lookup for public UI development. Live Upstash cache and Shiprocket serviceability require credentials and hosted validation.
 - `POST /api/cart/items` — Validates `customizationPayload` against `product.customizationSchema`, enforces Gift Box capacity (`<= 6` slot points per `giftBoxGroupId`), computes `SHA-256` composite key server-side, and upserts `cart_items`.
-- `POST /api/uploads/custom-photo` — Rate-limited (`10/10m`), validates MIME + size + **magic bytes**, strips EXIF via `sharp`, writes to private Cloudflare R2, returns opaque `uploadId` (never public URL).
+- `POST /api/uploads/custom-photo` — Rate-limited (`10/10m`), validates MIME + size + **magic bytes**, strips EXIF, writes to private Supabase Storage, and returns opaque upload metadata. Hosted storage behavior remains unverified.
 - `POST /api/checkout/create-order` — Re-prices cart from DB, re-evaluates `finalCodEligible`, rejects tampered `paymentMethod: "COD"` with `400 Bad Request`, creates ACID `orders` + `order_items` + `shipments` + `payment_intents` (Razorpay order).
 - `POST /api/webhooks/razorpay` — Verifies HMAC-SHA256 signature + timestamp window, acquires Redis lock + Postgres `webhook_events.provider_event_id` unique constraint (Gate 04), confirms order, triggers Inngest notification job.
 - `GET /api/orders/:id` & `GET /api/seller/orders` & `POST /api/admin/sellers/:id/approve` — Protected via `can()` RBAC; cross-tenant IDs return `404`.
@@ -242,10 +243,10 @@ erDiagram
 sequenceDiagram
   autonumber
   actor Buyer as Customer
-  participant API as Next.js API + /src/services
-  participant Redis as Upstash Redis
-  participant SR as Shiprocket
-  participant DB as PostgreSQL (Drizzle)
+  participant API as Supabase Edge Function + /src/domain
+  participant Redis as Optional Upstash Redis
+  participant SR as Optional Shiprocket
+  participant DB as Supabase PostgreSQL
   participant RZP as Razorpay
 
   Buyer->>API: Check PIN (560001) + Cart

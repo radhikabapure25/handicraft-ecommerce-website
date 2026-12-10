@@ -21,7 +21,7 @@ The local catalog and UI are not proof that hosted inventory, courier estimates,
 - Vite 8, React 19, and TypeScript
 - Tailwind CSS 4, Lucide, Motion, and Three.js
 - Supabase Auth, PostgreSQL, Row Level Security, Storage, and Edge Functions
-- Razorpay, Upstash Redis, Google Maps, Gemini, and OpenRouter integrations (credentials are optional and feature-specific)
+- Optional provider integrations for Razorpay, Upstash Redis, Google Maps, Gemini, and OpenRouter. Their code paths are feature-specific, but live provider execution requires credentials and hosted staging validation.
 - Playwright for public storefront browser smoke tests
 
 ## Repository layout
@@ -62,14 +62,16 @@ docs/audit/         Validation and readiness reports
    Copy-Item .env.example .env
    ```
 
-3. Set the two browser configuration values in `.env`:
+3. Set the browser configuration values in `.env`:
 
    ```dotenv
    VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
    VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+   VITE_GOOGLE_MAPS_API_KEY=
+   VITE_GOOGLE_MAPS_MAP_ID=
    ```
 
-   The Supabase publishable key is intended for browser use. Do not put a service-role key, payment secret, webhook secret, or other private credential in a `VITE_*` variable. Vite embeds `VITE_*` values into the browser bundle.
+   The Supabase publishable key and Google Maps key are intended for browser use. Apply provider-side restrictions to the Maps key. Do not put a service-role key, payment secret, webhook secret, or other private credential in a `VITE_*` variable. Vite embeds `VITE_*` values into the browser bundle.
 
 4. Start the frontend:
 
@@ -113,6 +115,8 @@ npx supabase@3.4.0 stop
 |---|---|---|
 | `VITE_SUPABASE_URL` | Vite/Vercel frontend | Supabase project URL; public |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Vite/Vercel frontend | Supabase browser publishable key; public |
+| `VITE_GOOGLE_MAPS_API_KEY` | Vite/Vercel frontend | Optional browser Maps key; restrict it by application/host |
+| `VITE_GOOGLE_MAPS_MAP_ID` | Vite/Vercel frontend | Optional Google Maps map ID |
 | `APP_ENV` | Edge Function | Controls environment-specific behavior |
 | `APP_URL` | Edge Function | Application URL used by server-side integrations |
 | `RAZORPAY_KEY_ID` | Edge Function | Razorpay test/live key ID, depending on environment |

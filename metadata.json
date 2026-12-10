@@ -1,6 +1,6 @@
 {
   "name": "Handicraft",
-  "description": "Handcrafted Indian gifts from 4 artisan studios — 20 curated bouquets, crochet charms, stoneware mugs, candles, photo frames, interactive 3D gift box studio, PIN-code delivery dates, and UPI/Razorpay checkout.",
+  "description": "Handcrafted Indian gifts storefront concept with a curated catalog, interactive 3D gift box studio, cart and checkout UI, and optional hosted integrations.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }
